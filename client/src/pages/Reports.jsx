@@ -43,6 +43,9 @@ export default function Reports() {
           <p className="muted">{data.from} to {data.to}</p>
           <div className="cards">
             <div className="card"><span>Net sales</span><b>{rupees(data.summary.total)}</b></div>
+            <div className="card"><span>Cash sales</span><b>{rupees(data.payments.cash)}</b></div>
+            <div className="card"><span>Digital sales</span><b>{rupees(data.payments.digital)}</b><small>UPI {rupees(data.payments.upi)} · Card {rupees(data.payments.card)}</small></div>
+            {data.payments.exchange !== 0 && <div className="card"><span>Exchange returns</span><b>− {rupees(data.payments.exchange)}</b><small>No money paid back</small></div>}
             <div className="card"><span>Bills</span><b>{data.summary.bills}</b></div>
             <div className="card"><span>GST collected</span><b>{rupees(data.summary.cgst + data.summary.sgst + data.summary.igst)}</b><small>CGST {rupees(data.summary.cgst)} · SGST {rupees(data.summary.sgst)} · IGST {rupees(data.summary.igst)}</small></div>
             <div className="card"><span>Discount given</span><b>{rupees(data.summary.discount)}</b></div>

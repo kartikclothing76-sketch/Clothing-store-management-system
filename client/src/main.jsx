@@ -7,6 +7,8 @@ import '@fontsource/caveat/600.css';
 import { api, session } from './api';
 import { App, Form, Logo, useData } from './ui';
 import Layout from './Layout';
+import { Locked, PaymentReminder, reminderDue, useSessionWatch } from './access';
+import { registerApp } from './install';
 import rail from './assets/rail.jpg';
 import Dashboard from './pages/Dashboard';
 import './style.css';
@@ -95,6 +97,8 @@ function Shell({ user, toast }) {
 function Root() {
   const [user, setUser] = useState(undefined);
   const [message, setMessage] = useState(null);
+  const [reminder, setReminder] = useState(false);
+  useSessionWatch(user);
   const toast = useCallback((text, bad) => setMessage({ text, bad, id: Date.now() }), []);
   useEffect(() => {
     if (!session.token) return setUser(null);
@@ -105,13 +109,17 @@ function Root() {
     const t = setTimeout(() => setMessage(null), message.bad ? 9000 : 3500);
     return () => clearTimeout(t);
   }, [message]);
+  if (sessionStorage.getItem('locked')) return <Locked />;
   if (user === undefined) return null;
+  if (user && reminder) return <PaymentReminder user={user} onContinue={() => setReminder(false)} />;
+  const signedIn = (u) => { setReminder(reminderDue(u)); setUser(u); };
   return (
     <BrowserRouter>
-      {user ? <Shell user={user} toast={toast} /> : <App.Provider value={{ toast }}><Login onLogin={setUser} /></App.Provider>}
+      {user ? <Shell user={user} toast={toast} /> : <App.Provider value={{ toast }}><Login onLogin={signedIn} /></App.Provider>}
       {message && <div className={`toast ${message.bad ? 'bad' : ''}`} role="status" onClick={() => setMessage(null)}>{message.text}</div>}
     </BrowserRouter>
   );
 }
 
+registerApp();
 createRoot(document.getElementById('root')).render(<StrictMode><Root /></StrictMode>);

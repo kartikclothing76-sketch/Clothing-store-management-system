@@ -77,7 +77,7 @@ async function target(req) {
 
 router.get('/users', allow(), async (req, res) => {
   if (!isBoss(req.user)) fail('Forbidden', 403);
-  res.json(await q(`SELECT u.id, u.name, u.username, u.email, u.role, u.shop_id, s.name AS shop_name FROM users u
+  res.json(await q(`SELECT u.id, u.name, u.username, u.email, u.role, u.shop_id, s.name AS shop_name${req.user.role === 'admin' ? ', u.lock_at' : ''} FROM users u
     LEFT JOIN shops s ON s.id=u.shop_id WHERE u.active ${req.user.role === 'admin' ? '' : "AND u.role<>'admin'"} ORDER BY u.name`));
 });
 router.post('/users', adminAdds, async (req, res) => {
@@ -110,7 +110,8 @@ router.put('/users/:id', allow(), async (req, res) => {
   const f = await userFields(req);
   if (u.id === req.user.id && f.role !== u.role) fail('You cannot change your own role');
   const hash = f.password ? await bcrypt.hash(f.password, 10) : u.password_hash;
-  await q('UPDATE users SET name=$1, username=$2, password_hash=$3, role=$4, shop_id=$5, token_version=token_version+$6, email=$8 WHERE id=$7',
+  await q(`UPDATE users SET name=$1, username=$2, password_hash=$3, role=$4::text, shop_id=$5, token_version=token_version+$6, email=$8,
+    lock_at=CASE WHEN $4::text='admin' THEN NULL ELSE lock_at END WHERE id=$7`,
     [f.name, f.username, hash, f.role, f.shopId, f.password && u.id !== req.user.id ? 1 : 0, u.id, req.body.email === undefined ? u.email : f.email]);
   await log(req, 'user.edit', f.username);
   res.json({ ok: true });
@@ -120,6 +121,21 @@ router.delete('/users/:id', adminOnly, async (req, res) => {
   if (u.id === req.user.id) fail('You cannot remove your own account');
   await q('UPDATE users SET active=FALSE, token_version=token_version+1 WHERE id=$1', [u.id]);
   await log(req, 'user.remove', u.username);
+  res.json({ ok: true });
+});
+
+// Lock a user from a date and time (ISO, with time zone), or unlock with null.
+router.put('/users/:id/lock', adminOnly, async (req, res) => {
+  const u = await target(req);
+  if (u.role === 'admin') fail('An admin account cannot be locked');
+  let at = null;
+  if (req.body.lock_at !== null) {
+    const value = String(req.body.lock_at || '');
+    if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/.test(value) || Number.isNaN(Date.parse(value))) fail('Choose a date and time');
+    at = new Date(value);
+  }
+  await q('UPDATE users SET lock_at=$1 WHERE id=$2', [at, u.id]);
+  await log(req, at ? 'user.lock' : 'user.unlock', at ? `${u.username} from ${at.toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })}` : u.username);
   res.json({ ok: true });
 });
 

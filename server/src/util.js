@@ -54,13 +54,19 @@ const log = (req, action, detail = '', userId = req.user?.id ?? null, client) =>
   q('INSERT INTO logs (user_id, action, detail, ip) VALUES ($1,$2,$3,$4)', [userId, action, detail, req.ip || ''], client);
 
 /** Send rows as an .xlsx download. columns: [[header, key, width]] */
-async function sendExcel(res, filename, columns, rows) {
+async function sendExcel(res, filename, columns, rows, extra) {
   const ExcelJS = require('exceljs');
   const wb = new ExcelJS.Workbook();
   const ws = wb.addWorksheet('Report');
   ws.columns = columns.map(([header, key, width]) => ({ header, key, width: width || 18 }));
   ws.getRow(1).font = { bold: true };
   rows.forEach((r) => ws.addRow(r));
+  if (extra) {
+    const second = wb.addWorksheet(extra.name);
+    second.columns = extra.columns.map(([header, key, width]) => ({ header, key, width: width || 24 }));
+    second.getRow(1).font = { bold: true };
+    extra.rows.forEach((r) => second.addRow(r));
+  }
   res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
   res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
   await wb.xlsx.write(res);

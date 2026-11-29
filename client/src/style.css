@@ -232,3 +232,9 @@ code { font-size:13px; }
 
 button.delete { background:#c92a2a; margin-top:10px; width:100%; }
 .ghost.danger { color:#c92a2a; border-color:#ffc9c9; }
+
+.notice { min-height:100vh; display:grid; place-items:center; padding:20px; background:var(--brand-soft); }
+.notice > div { width:min(440px,100%); background:var(--card); border-radius:22px; padding:28px; box-shadow:var(--shadow); text-align:center; display:flex; flex-direction:column; gap:12px; }
+.notice .logo { align-items:center; align-self:center; } .notice p { margin:0; line-height:1.5; }
+.download { margin-bottom:18px; } .download h3 { margin:12px 0 4px; font-size:15px; }
+.pill.green { background:#e7f8f0; color:#0b7a52; }

@@ -16,6 +16,8 @@ CREATE TABLE IF NOT EXISTS users (
   active BOOLEAN NOT NULL DEFAULT TRUE,
   token_version INT NOT NULL DEFAULT 0
 );
+-- From this moment the user cannot use the app, until an admin unlocks.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS lock_at TIMESTAMPTZ;
 CREATE TABLE IF NOT EXISTS categories (
   id SERIAL PRIMARY KEY,
   name TEXT NOT NULL,

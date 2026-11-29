@@ -225,6 +225,14 @@ router.get('/reports/sales', sales, async (req, res) => {
   const returns = await q(`SELECT r.id, r.credit_no, r.created_at, r.refund_mode, r.discount, r.taxable, r.cgst, r.sgst, r.igst, r.total,
     x.bill_no, x.shop_name, x.customer_name FROM returns r JOIN bills x ON x.id=r.bill_id
     WHERE ${where.replace(/b\./g, 'r.')} ORDER BY r.id DESC`, params);
+  // Money by how it was paid: bills that stand, less refunds given back the same way.
+  const payments = { Cash: 0, UPI: 0, Card: 0, Exchange: 0 }; // in paise
+  for (const b of bills) if (b.status === 'active') payments[b.payment_mode] += Math.round(b.total * 100);
+  for (const r of returns) payments[r.refund_mode] -= Math.round(r.total * 100);
+  const split = {
+    cash: payments.Cash / 100, upi: payments.UPI / 100, card: payments.Card / 100,
+    digital: (payments.UPI + payments.Card) / 100, exchange: -payments.Exchange / 100,
+  };
   if (req.query.format === 'xlsx') {
     const when = (d) => d.toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' });
     const minus = ['discount', 'taxable', 'cgst', 'sgst', 'igst', 'total'];
@@ -237,7 +245,10 @@ router.get('/reports/sales', sales, async (req, res) => {
           ...(b.status === 'cancelled' && Object.fromEntries(minus.map((k) => [k, 0]))) })),
         ...returns.map((r) => ({ ...r, bill_no: r.credit_no, against: r.bill_no, type: 'Credit note', date: when(r.created_at), payment_mode: r.refund_mode,
           ...Object.fromEntries(minus.map((k) => [k, -r[k]])) })),
-      ]);
+      ],
+      { name: 'Payments', columns: [['Paid by', 'by'], ['Net amount', 'amount', 14]], rows: [
+        { by: 'Cash', amount: split.cash }, { by: 'UPI', amount: split.upi }, { by: 'Card', amount: split.card },
+        { by: 'Digital (UPI + Card)', amount: split.digital }, { by: 'Exchange returns', amount: -split.exchange }] });
   }
   const entries = where.replace(/b\./g, 'e.');
   const summary = await one(`SELECT COALESCE(SUM(is_bill),0)::int AS bills, COALESCE(SUM(total),0) AS total, COALESCE(SUM(taxable),0) AS taxable,
@@ -248,7 +259,7 @@ router.get('/reports/sales', sales, async (req, res) => {
   const unit = period === 'year' || period === 'fy' ? 'YYYY-MM' : period === 'day' ? 'HH24":00"' : 'YYYY-MM-DD';
   const timeline = await q(`SELECT to_char(e.created_at, '${unit}') AS label, SUM(is_bill)::int AS bills, SUM(total) AS total
     FROM sales_entries e WHERE ${entries} GROUP BY 1 ORDER BY 1`, params);
-  res.json({ from, to, summary, byCategory, timeline, bills: bills.slice(0, 500), returns: returns.slice(0, 500) });
+  res.json({ from, to, summary, payments: split, byCategory, timeline, bills: bills.slice(0, 500), returns: returns.slice(0, 500) });
 });
 
 module.exports = router;

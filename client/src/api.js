@@ -18,6 +18,7 @@ async function request(method, url, body) {
     body: body ? (isForm ? body : JSON.stringify(body)) : undefined,
   });
   if (method !== 'GET') cache.clear();
+  if (res.status === 423) { sessionStorage.setItem('locked', '1'); session.token = null; window.location.assign('/'); }
   if (res.status === 401 && url !== '/auth/login') { session.token = null; window.location.assign('/'); }
   if (!res.ok) {
     const data = await res.json().catch(() => ({}));

@@ -33,12 +33,38 @@ export function Shops() {
   );
 }
 
+const isLocked = (u) => u.lock_at && new Date(u.lock_at) <= new Date();
+function Access({ user }) {
+  if (!user.lock_at) return <span className="pill green">Active</span>;
+  if (isLocked(user)) return <span className="pill red">Locked</span>;
+  return <span>Locks on {dateTime(user.lock_at)}</span>;
+}
+
+/** Date and time are entered and shown in India time. */
+function LockModal({ target, onClose, onDone }) {
+  const [run, busy] = useAction();
+  const save = async (lockAt, message) => { await api.put(`/users/${target.id}/lock`, { lock_at: lockAt }); onDone(message); };
+  const current = target.lock_at ? new Date(target.lock_at).toLocaleString('sv-SE', { timeZone: 'Asia/Kolkata' }).slice(0, 16).replace(' ', 'T') : '';
+  return (
+    <Modal title={`Lock / Unlock ${target.name}`} onClose={onClose}>
+      <p className="muted">At the chosen time the user is signed out and cannot sign in. For 30 days before it, they see a payment reminder each time they sign in.</p>
+      <Form submit="Set lock date" initial={{ at: current }} fields={[{ name: 'at', label: 'Lock from (India time)', type: 'datetime-local', required: true }]}
+        onSubmit={(v) => save(`${v.at.slice(0, 16)}:00+05:30`, 'Lock date saved')} />
+      <div className="bar">
+        <button type="button" className="ghost danger" disabled={busy || isLocked(target)} onClick={() => run(() => save(new Date().toISOString(), `${target.name} is locked`))}>Lock now</button>
+        <button type="button" className="ghost" disabled={busy || !target.lock_at} onClick={() => run(() => save(null, `${target.name} is unlocked`))}>Unlock</button>
+      </div>
+    </Modal>
+  );
+}
+
 export function Users() {
   const { user, shops, toast } = useApp();
   const list = useData('/users');
   const [modal, setModal] = useState(null);
+  const [locking, setLocking] = useState(null);
   const [run] = useAction();
-  const done = (message) => { setModal(null); list.reload(); toast(message); };
+  const done = (message) => { setModal(null); setLocking(null); list.reload(); toast(message); };
   const roles = Object.entries(ROLE_NAMES).filter(([r]) => r !== 'admin' || user.role === 'admin');
   const needsShop = (v) => v.role === 'shopkeeper' || v.role === 'shop_storage';
   return (
@@ -50,14 +76,17 @@ export function Users() {
         : <p className="muted">You can change a user’s password and email. An admin manages everything else.</p>}
       <Table rows={list.data} error={list.error} columns={[
         ['Name', 'name'], ['Username', 'username'], ['Email', 'email'], ['Role', (u) => ROLE_NAMES[u.role]], ['Shop', 'shop_name'],
+        ...(user.role === 'admin' ? [['Access', (u) => <Access user={u} />]] : []),
         ['', (u) => (
           <div className="actions">
             <button className="ghost" onClick={() => setModal(u)}>Edit</button>
+            {user.role === 'admin' && u.role !== 'admin' && <button className="ghost" onClick={() => setLocking(u)}>Lock / Unlock</button>}
             {user.role === 'admin' && u.id !== user.id && <button className="ghost" onClick={() => window.confirm(`Remove ${u.name}?`)
               && run(async () => { await api.del(`/users/${u.id}`); done('User removed'); })}>Remove</button>}
           </div>
         )],
       ]} />
+      {locking && <LockModal target={locking} onClose={() => setLocking(null)} onDone={done} />}
       {modal && (
         <Modal title={modal.id ? `Edit ${modal.name}` : 'Add user'} onClose={() => setModal(null)}>
           <Form initial={modal} fields={user.role !== 'admin' ? [

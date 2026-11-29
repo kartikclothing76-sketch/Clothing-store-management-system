@@ -1,4 +1,6 @@
+import { useSyncExternalStore } from 'react';
 import { api, session } from '../api';
+import { canPrompt, isInstalled, onChange, promptInstall } from '../install';
 import { Form, PageHead, ROLE_NAMES, isBoss, useAction, useApp, useData } from '../ui';
 
 export function SettingsPage() {
@@ -46,6 +48,29 @@ function EmailSettings() {
   );
 }
 
+function DownloadApp() {
+  const ready = useSyncExternalStore(onChange, canPrompt);
+  const [run] = useAction();
+  return (
+    <section className="download">
+      <h2>Download the mobile app</h2>
+      {isInstalled()
+        ? <p className="muted">You are using the installed app.</p>
+        : (
+          <>
+            <p className="muted">Open this page on your phone and add the app to your home screen. It needs an internet connection.</p>
+            {ready && <p><button type="button" onClick={() => run(promptInstall)}>Download app</button></p>}
+            <h3>Android (Chrome)</h3>
+            <p className="muted">{ready ? 'Press Download app above.' : 'Tap the ⋮ menu, then Install app or Add to Home screen.'}</p>
+            <h3>iPhone and iPad (Safari)</h3>
+            <p className="muted">Tap the Share button, then Add to Home Screen, then Add.</p>
+            <p><button type="button" className="ghost" onClick={() => run(() => navigator.clipboard.writeText(window.location.origin), 'App link copied')}>Copy app link</button></p>
+          </>
+        )}
+    </section>
+  );
+}
+
 export function Help() {
   const { user } = useApp();
   const boss = isBoss(user);
@@ -65,6 +90,7 @@ export function Help() {
   return (
     <>
       <PageHead title="Help & Support" />
+      <DownloadApp />
       <div className="two">
         {topics.map(([title, body]) => <section key={title}><h2>{title}</h2><p className="muted">{body}</p></section>)}
       </div>

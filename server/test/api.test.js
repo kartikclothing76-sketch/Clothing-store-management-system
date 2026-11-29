@@ -345,6 +345,56 @@ test('only an admin can delete all sales or all movements, and stock stays', asy
   assert.ok(number > last, `${number} should follow ${last}`); // numbers are never reused
 });
 
+test('sessions end 8 hours after signing in', async () => {
+  const jwt = require('jsonwebtoken');
+  const r = await call(null, 'POST', '/auth/login', { username: 'admin', password: 'Passw0rd!' });
+  assert.ok(r.user.expires_in > 8 * 3600 - 10 && r.user.expires_in <= 8 * 3600);
+  const p = jwt.decode(r.token);
+  assert.equal(p.exp - p.at, 8 * 3600);
+  // A token from the old 12-hour rule, issued 9 hours ago, is refused.
+  const old = Math.floor(Date.now() / 1000) - 9 * 3600;
+  tokens.stale = jwt.sign({ id: p.id, v: p.v, iat: old }, process.env.JWT_SECRET, { expiresIn: '12h' });
+  await call('stale', 'GET', '/auth/me', undefined, 401);
+});
+
+test('only an admin can lock a user; a locked user is shut out until unlocked', async () => {
+  await call('admin', 'POST', '/users', { name: 'Lock Me', username: 'lockme', password: 'Passw0rd!', role: 'owner' });
+  const users = await call('admin', 'GET', '/users');
+  const id = users.find((u) => u.username === 'lockme').id;
+  const adminId = users.find((u) => u.username === 'admin').id;
+  await login('lockme');
+  await call('lockme', 'PUT', `/users/${id}/lock`, { lock_at: null }, 404);
+  assert.ok(!('lock_at' in (await call('lockme', 'GET', '/users'))[0]), 'owner does not see lock dates');
+  await call('admin', 'PUT', `/users/${adminId}/lock`, { lock_at: new Date().toISOString() }, 400);
+  await call('admin', 'PUT', `/users/${id}/lock`, { lock_at: 'tomorrow' }, 400);
+
+  await call('admin', 'PUT', `/users/${id}/lock`, { lock_at: new Date(Date.now() + 86400000).toISOString() });
+  const me = await call('lockme', 'GET', '/auth/me');
+  assert.ok(me.lock_in > 86000 && me.lock_in <= 86400);
+
+  await call('admin', 'PUT', `/users/${id}/lock`, { lock_at: new Date(Date.now() + 1500).toISOString() });
+  await call('lockme', 'GET', '/auth/me');
+  await new Promise((r) => setTimeout(r, 1700));
+  await call('lockme', 'GET', '/auth/me', undefined, 423);
+  await call(null, 'POST', '/auth/login', { username: 'lockme', password: 'Passw0rd!' }, 423);
+  await call(null, 'POST', '/auth/login', { username: 'lockme', password: 'wrong-password' }, 401);
+
+  await call('admin', 'PUT', `/users/${id}/lock`, { lock_at: null });
+  await login('lockme');
+  await call('lockme', 'GET', '/auth/me');
+});
+
+test('sales report splits cash and digital payments', async () => {
+  const r = await call('admin', 'GET', '/reports/sales?period=year');
+  const p = r.payments;
+  assert.equal(Math.round(p.digital * 100), Math.round((p.upi + p.card) * 100));
+  assert.equal(Math.round((p.cash + p.digital - p.exchange) * 100), Math.round(r.summary.total * 100));
+  const file = await call('admin', 'GET', '/reports/sales?period=year&format=xlsx');
+  const wb = new ExcelJS.Workbook();
+  await wb.xlsx.load(file);
+  assert.equal(wb.getWorksheet('Payments').getRow(2).getCell(2).value, p.cash);
+});
+
 test('removing a shop needs empty stock and disables its users', async () => {
   await call('owner', 'DELETE', `/shops/${ids.shop}`, null, 409);
   await call('owner', 'DELETE', `/shops/${ids.other}`);
