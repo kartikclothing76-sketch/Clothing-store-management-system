@@ -90,6 +90,8 @@ export function Modal({ title, onClose, children }) {
   );
 }
 
+export const PIN_FIELD = { type: 'password', inputMode: 'numeric', pattern: '[0-9]{6}', maxLength: 6, required: true, autoComplete: 'off', title: '6 digits' };
+
 /** fields: [{name, label, type, options:[[value,label]], required, ...inputProps}] */
 export function Form({ fields, initial = {}, submit = 'Save', onSubmit }) {
   const [values, setValues] = useState(() => Object.fromEntries(fields.map((f) => [f.name, initial[f.name] ?? f.default ?? ''])));

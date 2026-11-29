@@ -12,7 +12,7 @@ const sign = (u, at = now()) => jwt.sign({ id: u.id, v: u.token_version, at, exp
 const lockIn = (u) => (u.lock_at ? Math.max(0, Math.ceil((u.lock_at - Date.now()) / 1000)) : null);
 // Times left are sent as seconds, so a wrong clock on the user's device does not matter.
 const publicUser = (u, at) => ({ id: u.id, name: u.name, username: u.username, email: u.email, role: u.role, shop_id: u.shop_id, shop_name: u.shop_name,
-  expires_in: at + SESSION_SECONDS - now(), lock_at: u.lock_at, lock_in: lockIn(u) });
+  has_pin: Boolean(u.pin_hash), expires_in: at + SESSION_SECONDS - now(), lock_at: u.lock_at, lock_in: lockIn(u) });
 const checkLock = (u) => {
   if (u.role !== 'admin' && lockIn(u) === 0) fail('Your access is locked. Please make the payment for services.', 423);
 };
@@ -39,25 +39,70 @@ const allow = (...roles) => (req, res, next) => {
 };
 const adminOnly = (req, res, next) => (req.user.role === 'admin' ? next() : fail('Not found', 404));
 
-const failures = new Map(); // username+ip -> {count, until}
+const MAX_TRIES = 3;
+const LOCK_MINUTES = 5;
+const lockedFor = (seconds) => fail(`Too many wrong tries. Locked, try again in ${Math.ceil(seconds / 60)} minute(s).`, 429);
+
+/**
+ * Run one password or PIN check. Three wrong tries lock the username for five minutes.
+ * The try is counted before checking, so many requests sent at once cannot get extra guesses.
+ */
+async function guarded(username, check, wrong, status) {
+  const t = await one(`INSERT INTO login_failures AS f (username, count) VALUES ($1, 1)
+    ON CONFLICT (username) DO UPDATE SET
+      count = CASE WHEN f.locked_until <= now() THEN 1 ELSE f.count + 1 END,
+      locked_until = CASE WHEN f.locked_until <= now() THEN NULL ELSE f.locked_until END,
+      updated_at = now()
+    RETURNING count, CEIL(EXTRACT(EPOCH FROM locked_until - now()))::int AS wait`, [username]);
+  if (t.wait > 0) lockedFor(t.wait);
+  const lock = () => q(`UPDATE login_failures SET locked_until = COALESCE(locked_until, now() + make_interval(mins => $2)) WHERE username=$1`, [username, LOCK_MINUTES]);
+  if (t.count > MAX_TRIES) { await lock(); lockedFor(LOCK_MINUTES * 60); }
+  if (await check()) return q('DELETE FROM login_failures WHERE username=$1', [username]);
+  await q(`DELETE FROM login_failures WHERE updated_at < now() - interval '1 day'`);
+  if (t.count >= MAX_TRIES) { await lock(); lockedFor(LOCK_MINUTES * 60); }
+  return fail(`${wrong}. ${MAX_TRIES - t.count} ${MAX_TRIES - t.count === 1 ? 'try' : 'tries'} left.`, status);
+}
+const matches = (value, hash) => Boolean(hash) && bcrypt.compare(String(value || ''), hash);
+const newPin = (v) => (/^\d{6}$/.test(String(v)) ? bcrypt.hash(String(v), 10) : fail('PIN must be exactly 6 digits'));
+
 const router = express.Router();
 
+// Sign in with a password, or with a PIN (never for the admin).
 router.post('/login', async (req, res) => {
-  const username = String(req.body.username || '').trim().toLowerCase();
-  const key = `${username}|${req.ip}`;
-  const f = failures.get(key);
-  if (f && f.count >= 5 && Date.now() < f.until) fail('Too many failed attempts. Try again in 15 minutes.', 429);
+  const username = String(req.body.username || '').trim().toLowerCase().slice(0, 40);
+  const usePin = req.body.pin !== undefined;
   const user = await findUser('u.username=$1', [username]);
-  if (!user || !(await bcrypt.compare(String(req.body.password || ''), user.password_hash))) {
-    failures.set(key, { count: (f && Date.now() < f.until ? f.count : 0) + 1, until: Date.now() + 15 * 60000 });
+  const check = async () => Boolean(user) && (usePin
+    ? user.role !== 'admin' && matches(req.body.pin, user.pin_hash)
+    : matches(req.body.password, user.password_hash));
+  try {
+    await guarded(username, check, `Wrong username or ${usePin ? 'PIN' : 'password'}`, 401);
+  } catch (e) {
     await log(req, 'login.failed', username, null);
-    fail('Wrong username or password', 401);
+    throw e;
   }
-  failures.delete(key);
-  checkLock(user); // only after the password is known to be right
-  await log(req, 'login', username, user.id);
+  checkLock(user); // only after the password or PIN is known to be right
+  await log(req, 'login', `${username}${usePin ? ' (PIN)' : ''}`, user.id);
   const at = now();
   res.json({ token: sign(user, at), user: publicUser(user, at) });
+});
+
+// Inside the app, a wrong value answers 400 (401 would sign the user out).
+const verify = (req, value, hash, wrong) => guarded(req.user.username, () => matches(value, hash), wrong, 400);
+const noAdminPin = (req, res, next) => (req.user.role === 'admin' ? fail('The admin signs in with a password only', 403) : next());
+
+router.post('/pin/check', requireAuth, noAdminPin, async (req, res) => {
+  await verify(req, req.body.old_pin, req.user.pin_hash, 'Old PIN is wrong');
+  res.json({ ok: true });
+});
+// Changing a PIN needs the old one; setting the first PIN needs the password.
+router.post('/pin', requireAuth, noAdminPin, async (req, res) => {
+  const hash = await newPin(req.body.pin);
+  if (req.user.pin_hash) await verify(req, req.body.old_pin, req.user.pin_hash, 'Old PIN is wrong');
+  else await verify(req, req.body.password, req.user.password_hash, 'Password is wrong');
+  await q('UPDATE users SET pin_hash=$1 WHERE id=$2', [hash, req.user.id]);
+  await log(req, 'pin.change');
+  res.json({ ok: true });
 });
 
 router.get('/me', requireAuth, (req, res) => res.json(publicUser(req.user, req.loginAt)));
@@ -65,10 +110,10 @@ router.get('/me', requireAuth, (req, res) => res.json(publicUser(req.user, req.l
 router.post('/password', requireAuth, async (req, res) => {
   const next = String(req.body.next || '');
   if (next.length < 8) fail('New password needs at least 8 characters');
-  if (!(await bcrypt.compare(String(req.body.current || ''), req.user.password_hash))) fail('Current password is wrong');
+  await verify(req, req.body.current, req.user.password_hash, 'Current password is wrong');
   await q('UPDATE users SET password_hash=$1, token_version=token_version+1 WHERE id=$2', [await bcrypt.hash(next, 10), req.user.id]);
   await log(req, 'password.change');
   res.json({ token: sign({ ...req.user, token_version: req.user.token_version + 1 }, req.loginAt) });
 });
 
-module.exports = { router, requireAuth, allow, adminOnly };
+module.exports = { router, requireAuth, allow, adminOnly, newPin };

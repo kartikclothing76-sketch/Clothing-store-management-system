@@ -1,7 +1,7 @@
-import { useSyncExternalStore } from 'react';
+import { useState, useSyncExternalStore } from 'react';
 import { api, session } from '../api';
 import { canPrompt, isInstalled, onChange, promptInstall } from '../install';
-import { Form, PageHead, ROLE_NAMES, isBoss, useAction, useApp, useData } from '../ui';
+import { Form, PIN_FIELD, PageHead, ROLE_NAMES, isBoss, useAction, useApp, useData } from '../ui';
 
 export function SettingsPage() {
   const { user, toast } = useApp();
@@ -19,6 +19,7 @@ export function SettingsPage() {
           </dl>
         </section>
         <EmailSettings />
+        {user.role !== 'admin' && <PinSettings />}
         <section>
           <h2>Change password</h2>
           <Form submit="Change password" fields={[
@@ -28,6 +29,44 @@ export function SettingsPage() {
         </section>
       </div>
     </>
+  );
+}
+
+function PinSettings() {
+  const { user, toast } = useApp();
+  const [hasPin, setHasPin] = useState(user.has_pin);
+  const [oldPin, setOldPin] = useState(null); // set once the server has confirmed it
+  const save = async (v, extra) => {
+    if (v.pin !== v.again) throw new Error('The two new PINs are not the same');
+    await api.post('/auth/pin', { pin: v.pin, ...extra });
+    user.has_pin = true; setHasPin(true); setOldPin(null);
+    toast('PIN saved. You can now sign in with it.');
+  };
+  const newFields = [{ ...PIN_FIELD, name: 'pin', label: 'New PIN (6 digits)' }, { ...PIN_FIELD, name: 'again', label: 'New PIN again' }];
+  return (
+    <section>
+      <h2>Login PIN</h2>
+      {!hasPin ? (
+        <>
+          <p className="muted">Set a PIN to sign in without typing your password.</p>
+          <Form key="first" submit="Set PIN"
+            fields={[{ name: 'password', label: 'Your password', type: 'password', required: true, autoComplete: 'current-password' }, ...newFields]}
+            onSubmit={async (v) => save(v, { password: v.password })} />
+        </>
+      ) : oldPin === null ? (
+        <>
+          <p className="muted">To change your PIN, first enter the current one.</p>
+          <Form key="old" submit="Check old PIN" fields={[{ ...PIN_FIELD, name: 'old_pin', label: 'Old PIN' }]}
+            onSubmit={async (v) => { await api.post('/auth/pin/check', v); setOldPin(v.old_pin); }} />
+        </>
+      ) : (
+        <>
+          <p className="muted">Old PIN is correct. Choose the new one.</p>
+          <Form key="new" submit="Save new PIN" fields={newFields} onSubmit={async (v) => save(v, { old_pin: oldPin })} />
+          <p><button type="button" className="ghost" onClick={() => setOldPin(null)}>Cancel</button></p>
+        </>
+      )}
+    </section>
   );
 }
 
@@ -86,6 +125,8 @@ export function Help() {
     is('shop_storage') && ['Fill the shop floor', 'Open Stock requests and press Send, or go to Stock management → Shop storage → Send.'],
     is('shopkeeper') && ['Record leave and pay salary', 'Use Employees & leave to record leave, then Salary to review the month and Mark paid.'],
     ['Forgot a password', 'An admin or owner can set a new one under Users.'],
+    user.role !== 'admin' && ['Sign in with a PIN', 'Set a 6-digit PIN under Settings, then choose PIN on the sign-in screen. If you forget it, ask the admin.'],
+    ['Too many wrong tries', 'After 3 wrong passwords or PINs, sign-in is locked for 5 minutes.'],
   ].filter(Boolean);
   return (
     <>

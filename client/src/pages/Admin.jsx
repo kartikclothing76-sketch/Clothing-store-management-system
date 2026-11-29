@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { api } from '../api';
-import { AdminTabs, PageHead, Form, Modal, ROLE_NAMES, Table, dateTime, useAction, useApp, useData } from '../ui';
+import { AdminTabs, PIN_FIELD, PageHead, Form, Modal, ROLE_NAMES, Table, dateTime, useAction, useApp, useData } from '../ui';
 
 export function Shops() {
   const { user, shops, reloadShops, toast } = useApp();
@@ -58,14 +58,26 @@ function LockModal({ target, onClose, onDone }) {
   );
 }
 
+function PinModal({ target, onClose, onDone }) {
+  const [run, busy] = useAction();
+  const save = async (pin, message) => { await api.put(`/users/${target.id}/pin`, { pin }); onDone(message); };
+  return (
+    <Modal title={`PIN for ${target.name}`} onClose={onClose}>
+      <Form submit="Save PIN" fields={[{ ...PIN_FIELD, name: 'pin', label: 'New PIN (6 digits)' }]} onSubmit={(v) => save(v.pin, 'PIN saved')} />
+      {target.has_pin && <p><button type="button" className="ghost danger" disabled={busy} onClick={() => run(() => save(null, 'PIN removed'))}>Remove PIN</button></p>}
+    </Modal>
+  );
+}
+
 export function Users() {
   const { user, shops, toast } = useApp();
   const list = useData('/users');
   const [modal, setModal] = useState(null);
   const [locking, setLocking] = useState(null);
+  const [pinFor, setPinFor] = useState(null);
   const [run] = useAction();
-  const done = (message) => { setModal(null); setLocking(null); list.reload(); toast(message); };
-  const roles = Object.entries(ROLE_NAMES).filter(([r]) => r !== 'admin' || user.role === 'admin');
+  const done = (message) => { setModal(null); setLocking(null); setPinFor(null); list.reload(); toast(message); };
+  const roles = Object.entries(ROLE_NAMES).filter(([r]) => r !== 'admin'); // the one admin is created by the server
   const needsShop = (v) => v.role === 'shopkeeper' || v.role === 'shop_storage';
   return (
     <>
@@ -81,11 +93,13 @@ export function Users() {
           <div className="actions">
             <button className="ghost" onClick={() => setModal(u)}>Edit</button>
             {user.role === 'admin' && u.role !== 'admin' && <button className="ghost" onClick={() => setLocking(u)}>Lock / Unlock</button>}
+            {user.role === 'admin' && u.role !== 'admin' && <button className="ghost" onClick={() => setPinFor(u)}>{u.has_pin ? 'Change PIN' : 'Set PIN'}</button>}
             {user.role === 'admin' && u.id !== user.id && <button className="ghost" onClick={() => window.confirm(`Remove ${u.name}?`)
               && run(async () => { await api.del(`/users/${u.id}`); done('User removed'); })}>Remove</button>}
           </div>
         )],
       ]} />
+      {pinFor && <PinModal target={pinFor} onClose={() => setPinFor(null)} onDone={done} />}
       {locking && <LockModal target={locking} onClose={() => setLocking(null)} onDone={done} />}
       {modal && (
         <Modal title={modal.id ? `Edit ${modal.name}` : 'Add user'} onClose={() => setModal(null)}>
@@ -97,7 +111,7 @@ export function Users() {
             { name: 'username', label: 'Username', required: true, autoComplete: 'off' },
             { name: 'password', label: modal.id ? 'New password (leave blank to keep)' : 'Password (8+ characters)', type: 'password', required: !modal.id, minLength: 8, autoComplete: 'new-password' },
             { name: 'email', label: 'Email (for low stock alerts)', type: 'email' },
-            { name: 'role', label: 'Role', required: true, options: roles },
+            { name: 'role', label: 'Role', required: true, options: roles, show: () => modal.role !== 'admin' },
             { name: 'shop_id', label: 'Shop', required: true, options: shops.map((s) => [s.id, s.name]), show: needsShop },
           ]} onSubmit={async (v) => { await (modal.id ? api.put(`/users/${modal.id}`, v) : api.post('/users', v)); done('User saved'); }} />
         </Modal>

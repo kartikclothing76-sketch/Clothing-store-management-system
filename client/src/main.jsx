@@ -5,7 +5,7 @@ import { BarChart3, Boxes, ClipboardList, FilePlus2, Home, Package, ReceiptText,
 import '@fontsource-variable/urbanist';
 import '@fontsource/caveat/600.css';
 import { api, session } from './api';
-import { App, Form, Logo, useData } from './ui';
+import { App, Form, Logo, PIN_FIELD, useData } from './ui';
 import Layout from './Layout';
 import { Locked, PaymentReminder, reminderDue, useSessionWatch } from './access';
 import { registerApp } from './install';
@@ -49,6 +49,8 @@ const canOpen = (page, role) => (page.adminOnly ? role === 'admin' : role === 'a
 
 function Login({ onLogin }) {
   const [error, setError] = useState('');
+  const [mode, setMode] = useState('password');
+  const [name, setName] = useState('');
   return (
     <div className="login">
       <div className="art">
@@ -59,10 +61,18 @@ function Login({ onLogin }) {
         <Logo />
         <h1>Welcome back</h1>
         <p className="muted">Sign in to manage your clothing store.</p>
-        <Form submit="Sign in"
-          fields={[{ name: 'username', label: 'Username', required: true, autoComplete: 'username' },
-            { name: 'password', label: 'Password', type: 'password', required: true, autoComplete: 'current-password' }]}
+        <div className="tabs" role="group" aria-label="Sign in with">
+          {[['password', 'Password'], ['pin', 'PIN']].map(([key, label]) => (
+            <button type="button" key={key} aria-pressed={mode === key} className={mode === key ? 'on' : ''}
+              onClick={() => { setMode(key); setError(''); }}>{label}</button>
+          ))}
+        </div>
+        <Form key={mode} submit="Sign in" initial={{ username: name }}
+          fields={[{ name: 'username', label: 'Username', required: true, autoComplete: 'username', onInput: (e) => setName(e.target.value) },
+            mode === 'pin' ? { ...PIN_FIELD, name: 'pin', label: '6-digit PIN' }
+              : { name: 'password', label: 'Password', type: 'password', required: true, autoComplete: 'current-password' }]}
           onSubmit={async (v) => {
+            setError('');
             try { const r = await api.post('/auth/login', v); session.token = r.token; onLogin(r.user); }
             catch (e) { setError(e.message); }
           }} />

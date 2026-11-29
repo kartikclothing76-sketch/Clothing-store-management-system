@@ -2,7 +2,7 @@
 const express = require('express');
 const bcrypt = require('bcryptjs');
 const { q, one, tx } = require('../db');
-const { allow, adminOnly } = require('../auth');
+const { allow, adminOnly, newPin } = require('../auth');
 const { fail, text, int, log, isBoss, email, sendExcel } = require('../util');
 const mailer = require('../mailer');
 
@@ -54,10 +54,13 @@ router.delete('/shops/:id', allow(), async (req, res) => {
 // ---- Users. Anyone who is not an admin can neither see nor touch admin accounts. ----
 const ROLES = ['admin', 'owner', 'shopkeeper', 'shop_storage', 'main_storage'];
 
-async function userFields(req) {
+// `current` is the user being edited. The admin role is given by the server only.
+async function userFields(req, current) {
   const b = req.body;
   const role = b.role;
-  if (!ROLES.includes(role) || (role === 'admin' && req.user.role !== 'admin')) fail('Choose a valid role');
+  if (current?.role === 'admin' && role !== 'admin') fail('The admin role cannot be changed');
+  if (role === 'admin' && current?.role !== 'admin') fail('There is only one admin account, created by the server');
+  if (!ROLES.includes(role)) fail('Choose a valid role');
   let shopId = null;
   if (role === 'shopkeeper' || role === 'shop_storage') {
     shopId = int(b.shop_id, 'Shop');
@@ -77,7 +80,7 @@ async function target(req) {
 
 router.get('/users', allow(), async (req, res) => {
   if (!isBoss(req.user)) fail('Forbidden', 403);
-  res.json(await q(`SELECT u.id, u.name, u.username, u.email, u.role, u.shop_id, s.name AS shop_name${req.user.role === 'admin' ? ', u.lock_at' : ''} FROM users u
+  res.json(await q(`SELECT u.id, u.name, u.username, u.email, u.role, u.shop_id, s.name AS shop_name${req.user.role === 'admin' ? ", u.lock_at, u.pin_hash<>'' AS has_pin" : ''} FROM users u
     LEFT JOIN shops s ON s.id=u.shop_id WHERE u.active ${req.user.role === 'admin' ? '' : "AND u.role<>'admin'"} ORDER BY u.name`));
 });
 router.post('/users', adminAdds, async (req, res) => {
@@ -107,12 +110,12 @@ async function ownerEdit(req, res, u) {
 router.put('/users/:id', allow(), async (req, res) => {
   const u = await target(req);
   if (req.user.role !== 'admin') return ownerEdit(req, res, u);
-  const f = await userFields(req);
-  if (u.id === req.user.id && f.role !== u.role) fail('You cannot change your own role');
+  const f = await userFields(req, u);
   const hash = f.password ? await bcrypt.hash(f.password, 10) : u.password_hash;
   await q(`UPDATE users SET name=$1, username=$2, password_hash=$3, role=$4::text, shop_id=$5, token_version=token_version+$6, email=$8,
     lock_at=CASE WHEN $4::text='admin' THEN NULL ELSE lock_at END WHERE id=$7`,
     [f.name, f.username, hash, f.role, f.shopId, f.password && u.id !== req.user.id ? 1 : 0, u.id, req.body.email === undefined ? u.email : f.email]);
+  if (f.password) await q('DELETE FROM login_failures WHERE username=$1', [f.username]);
   await log(req, 'user.edit', f.username);
   res.json({ ok: true });
 });
@@ -136,6 +139,17 @@ router.put('/users/:id/lock', adminOnly, async (req, res) => {
   }
   await q('UPDATE users SET lock_at=$1 WHERE id=$2', [at, u.id]);
   await log(req, at ? 'user.lock' : 'user.unlock', at ? `${u.username} from ${at.toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })}` : u.username);
+  res.json({ ok: true });
+});
+
+// The admin sets, changes or removes (null) any user's PIN.
+router.put('/users/:id/pin', adminOnly, async (req, res) => {
+  const u = await target(req);
+  if (u.role === 'admin') fail('The admin signs in with a password only');
+  const hash = req.body.pin === null ? '' : await newPin(req.body.pin);
+  await q('UPDATE users SET pin_hash=$1 WHERE id=$2', [hash, u.id]);
+  await q('DELETE FROM login_failures WHERE username=$1', [u.username]);
+  await log(req, hash ? 'user.pin.set' : 'user.pin.remove', u.username);
   res.json({ ok: true });
 });
 

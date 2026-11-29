@@ -395,6 +395,71 @@ test('sales report splits cash and digital payments', async () => {
   assert.equal(wb.getWorksheet('Payments').getRow(2).getCell(2).value, p.cash);
 });
 
+test('PIN login: set with password, change only with the old PIN, admin can set any PIN', async () => {
+  await call('admin', 'POST', '/users', { name: 'Pin User', username: 'pinuser', password: 'Passw0rd!', role: 'owner' });
+  const id = (await call('admin', 'GET', '/users')).find((u) => u.username === 'pinuser').id;
+  const pinLogin = (pin, status) => call(null, 'POST', '/auth/login', { username: 'pinuser', pin }, status);
+  await pinLogin('111111', 401); // no PIN yet
+  await login('pinuser');
+  await call('pinuser', 'POST', '/auth/pin', { pin: '123456', password: 'nope' }, 400);
+  await call('pinuser', 'POST', '/auth/pin', { pin: '12345', password: 'Passw0rd!' }, 400);
+  await call('pinuser', 'POST', '/auth/pin', { pin: '123456', password: 'Passw0rd!' });
+  assert.ok((await pinLogin('123456')).user.has_pin);
+  await call('pinuser', 'POST', '/auth/pin', { pin: '222222', password: 'Passw0rd!' }, 400); // password is not enough now
+  await call('pinuser', 'POST', '/auth/pin/check', { old_pin: '123456' });
+  await call('pinuser', 'POST', '/auth/pin', { pin: '222222', old_pin: '123456' });
+  await pinLogin('123456', 401);
+  await pinLogin('222222');
+  await call('pinuser', 'PUT', `/users/${id}/pin`, { pin: '333333' }, 404);
+  await call('admin', 'PUT', `/users/${id}/pin`, { pin: '333333' });
+  await pinLogin('333333');
+  await call('admin', 'PUT', `/users/${id}/pin`, { pin: null });
+  await pinLogin('333333', 401);
+
+  const adminId = (await call('admin', 'GET', '/users')).find((u) => u.role === 'admin').id;
+  await call('admin', 'PUT', `/users/${adminId}/pin`, { pin: '123456' }, 400);
+  await call('admin', 'POST', '/auth/pin', { pin: '123456', password: 'Passw0rd!' }, 403);
+  await q("UPDATE users SET pin_hash=$1 WHERE id=$2", [await bcrypt.hash('123456', 10), adminId]);
+  await call(null, 'POST', '/auth/login', { username: 'admin', pin: '123456' }, 401);
+  await login('admin'); // clears the counted try
+});
+
+test('three wrong tries lock sign-in for five minutes, counted on the server', async () => {
+  const attempt = (password, status, username = 'pinuser') => call(null, 'POST', '/auth/login', { username, password }, status);
+  await q('DELETE FROM login_failures');
+  await attempt('bad', 401);
+  await attempt('bad', 401);
+  await attempt('bad', 429);
+  await attempt('Passw0rd!', 429); // right password, still locked
+  await call(null, 'POST', '/auth/login', { username: 'pinuser', pin: '123456' }, 429);
+  const [row] = await q("SELECT EXTRACT(EPOCH FROM locked_until - now()) AS s FROM login_failures WHERE username='pinuser'");
+  assert.ok(Number(row.s) > 290 && Number(row.s) <= 300);
+  await q("UPDATE login_failures SET locked_until = now() - interval '1 second'"); // five minutes later
+  await attempt('Passw0rd!');
+  // Guesses sent all at once get no more than three checks.
+  const results = await Promise.all(Array.from({ length: 12 }, () => fetch(`${base}/auth/login`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: 'burst', password: 'x' }) })));
+  assert.ok(results.filter((r) => r.status === 401).length <= 2);
+  assert.ok(results.every((r) => r.status === 401 || r.status === 429));
+});
+
+test('there is only one admin', async () => {
+  const users = await call('admin', 'GET', '/users');
+  const admin = users.find((u) => u.role === 'admin');
+  const other = users.find((u) => u.username === 'pinuser');
+  await call('admin', 'POST', '/users', { name: 'Two', username: 'admin2', password: 'Passw0rd!', role: 'admin' }, 400);
+  await call('admin', 'PUT', `/users/${other.id}`, { ...other, role: 'admin' }, 400);
+  await call('admin', 'PUT', `/users/${admin.id}`, { ...admin, role: 'owner' }, 400);
+  await assert.rejects(q("UPDATE users SET role='admin' WHERE id=$1", [other.id]), { code: '23505' });
+  // A database that already has two admins keeps the main one; the other becomes an owner.
+  await q('DROP INDEX users_one_admin');
+  await q("UPDATE users SET role='admin' WHERE id=$1", [other.id]);
+  await migrate();
+  const after = await q("SELECT username FROM users WHERE role='admin' AND active");
+  assert.deepEqual(after.map((a) => a.username), ['admin']);
+  assert.equal((await q('SELECT role FROM users WHERE id=$1', [other.id]))[0].role, 'owner');
+});
+
 test('removing a shop needs empty stock and disables its users', async () => {
   await call('owner', 'DELETE', `/shops/${ids.shop}`, null, 409);
   await call('owner', 'DELETE', `/shops/${ids.other}`);

@@ -18,6 +18,14 @@ CREATE TABLE IF NOT EXISTS users (
 );
 -- From this moment the user cannot use the app, until an admin unlocks.
 ALTER TABLE users ADD COLUMN IF NOT EXISTS lock_at TIMESTAMPTZ;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS pin_hash TEXT NOT NULL DEFAULT '';
+-- Wrong password / PIN tries per username, kept here so a server restart does not reset them.
+CREATE TABLE IF NOT EXISTS login_failures (
+  username TEXT PRIMARY KEY,
+  count INT NOT NULL,
+  locked_until TIMESTAMPTZ,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
 CREATE TABLE IF NOT EXISTS categories (
   id SERIAL PRIMARY KEY,
   name TEXT NOT NULL,

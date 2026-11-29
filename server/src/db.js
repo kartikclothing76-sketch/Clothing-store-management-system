@@ -42,6 +42,22 @@ async function migrate() {
   for (const p of await q("SELECT id FROM products WHERE barcode=''")) {
     await q('UPDATE products SET barcode=$1 WHERE id=$2', [ean13(p.id), p.id]);
   }
+  await oneAdmin();
+}
+
+/** There is exactly one admin account, and only the server (setup) creates it. */
+async function oneAdmin() {
+  const admins = await q(`SELECT id, username FROM users WHERE role='admin' AND active ORDER BY id`);
+  if (admins.length > 1) {
+    const wanted = (process.env.ADMIN_USERNAME || 'admin').toLowerCase();
+    const keep = admins.find((a) => a.username === wanted) || admins[0];
+    const others = admins.filter((a) => a !== keep);
+    await q(`UPDATE users SET role='owner', token_version=token_version+1 WHERE id = ANY($1)`, [others.map((a) => a.id)]);
+    const detail = `Kept "${keep.username}". Changed to owner: ${others.map((a) => a.username).join(', ')}`;
+    await q(`INSERT INTO logs (action, detail) VALUES ('admin.single', $1)`, [detail]);
+    console.log(`Only one admin is allowed. ${detail}`);
+  }
+  await q(`CREATE UNIQUE INDEX IF NOT EXISTS users_one_admin ON users (role) WHERE role='admin' AND active`);
 }
 
 module.exports = { pool, q, one, tx, migrate };
