@@ -42,6 +42,13 @@ CREATE TABLE IF NOT EXISTS products (
   active BOOLEAN NOT NULL DEFAULT TRUE
 );
 CREATE UNIQUE INDEX IF NOT EXISTS products_name ON products (category_id, lower(name), lower(size)) WHERE active;
+-- Small product picture shown on the billing and stock screens.
+CREATE TABLE IF NOT EXISTS product_photos (
+  product_id INT PRIMARY KEY REFERENCES products(id) ON DELETE CASCADE,
+  mime TEXT NOT NULL,
+  data BYTEA NOT NULL,
+  version BIGINT NOT NULL
+);
 -- shop_id is 0 for the main storage
 CREATE TABLE IF NOT EXISTS stock (
   location TEXT NOT NULL CHECK (location IN ('main','storage','shop')),

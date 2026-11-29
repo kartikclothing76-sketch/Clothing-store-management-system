@@ -3,6 +3,7 @@ const fs = require('fs');
 const express = require('express');
 const { router: auth, requireAuth } = require('./auth');
 const { HttpError } = require('./util');
+const { one } = require('./db');
 
 const app = express();
 app.disable('x-powered-by');
@@ -17,6 +18,15 @@ app.use((req, res, next) => { req.body ??= {}; next(); });
 
 app.get('/api/health', (req, res) => res.json({ ok: true }));
 app.use('/api/auth', auth);
+// Product pictures are not private, and an <img> cannot send the sign-in token.
+app.get('/api/photos/:id', async (req, res) => {
+  const id = Number(req.params.id);
+  const photo = Number.isInteger(id) && id > 0 && id < 2 ** 31
+    ? await one('SELECT mime, data FROM product_photos WHERE product_id=$1', [id]) : null;
+  if (!photo) return res.status(404).end();
+  // The address carries a version number, so a changed photo gets a new address.
+  res.set('Cache-Control', 'public, max-age=31536000, immutable').type(photo.mime).send(photo.data);
+});
 const api = express.Router();
 api.use(requireAuth);
 for (const name of ['admin', 'inventory', 'sales', 'staff', 'dashboard']) api.use(require(`./routes/${name}`));

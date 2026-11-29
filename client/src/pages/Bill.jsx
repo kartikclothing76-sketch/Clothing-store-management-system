@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { useEffect, useState } from 'react';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { api } from '../api';
 import { Form, Modal, Table, dateTime, rupees, today, useAction, useApp, useData } from '../ui';
 
@@ -10,6 +10,14 @@ export default function Bill() {
   const [format, setFormat] = useState('a4');
   const [modal, setModal] = useState(null);
   const [run, busy] = useAction();
+  // "Save & print" on the billing screen arrives here with ?print=1.
+  const [params, setParams] = useSearchParams();
+  const wantsPrint = params.get('print') === '1' && Boolean(bill);
+  useEffect(() => {
+    if (!wantsPrint) return undefined;
+    const t = setTimeout(() => { setParams({}, { replace: true }); setTimeout(() => window.print(), 50); }, 300);
+    return () => clearTimeout(t);
+  }, [wantsPrint, setParams]);
   if (error) return <p className="error">{error}</p>;
   if (!bill) return <p className="muted">Loading…</p>;
   const thermal = format === 'thermal';

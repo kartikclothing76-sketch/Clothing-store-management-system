@@ -38,8 +38,8 @@ router.delete('/categories/:id', allow('shopkeeper'), async (req, res) => {
 });
 
 router.get('/products', async (req, res) => {
-  res.json(await q(`SELECT p.id, p.name, p.size, p.price, p.barcode, p.category_id, c.name AS category FROM products p
-    JOIN categories c ON c.id=p.category_id WHERE p.active ORDER BY c.name, p.name, p.size`));
+  res.json(await q(`SELECT p.id, p.name, p.size, p.price, p.barcode, p.category_id, c.name AS category, ph.version::text AS photo FROM products p
+    JOIN categories c ON c.id=p.category_id LEFT JOIN product_photos ph ON ph.product_id=p.id WHERE p.active ORDER BY c.name, p.name, p.size`));
 });
 const barcodeText = (v) => {
   const code = text(v, 'Barcode', { required: false, max: 32 });
@@ -72,6 +72,24 @@ router.put('/products/:id/barcode', allow('main_storage'), async (req, res) => {
   if (!row) fail('Product not found', 404);
   await log(req, 'product.barcode', `${row.name} ${row.size}: ${code}`);
   res.json(row);
+});
+// The browser shrinks the picture first; `photo` is a data URL, or null to remove it.
+router.put('/products/:id/photo', allow('main_storage'), async (req, res) => {
+  const id = int(req.params.id, 'Product');
+  const p = await one('SELECT name, size FROM products WHERE id=$1 AND active', [id]);
+  if (!p) fail('Product not found', 404);
+  if (req.body.photo === null) await q('DELETE FROM product_photos WHERE product_id=$1', [id]);
+  else {
+    const m = /^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/]+=*)$/.exec(String(req.body.photo));
+    const data = m && Buffer.from(m[2], 'base64');
+    const real = data && (m[1] === 'image/jpeg' ? data[0] === 0xff && data[1] === 0xd8
+      : m[1] === 'image/png' ? data.subarray(1, 4).toString() === 'PNG' : data.subarray(8, 12).toString() === 'WEBP');
+    if (!real || data.length > 120000) fail('Choose a JPG, PNG or WebP picture');
+    await q(`INSERT INTO product_photos (product_id, mime, data, version) VALUES ($1,$2,$3,$4)
+      ON CONFLICT (product_id) DO UPDATE SET mime=$2, data=$3, version=$4`, [id, m[1], data, Date.now()]);
+  }
+  await log(req, 'product.photo', `${p.name} ${p.size}`);
+  res.json({ ok: true });
 });
 router.put('/products/:id', allow(), async (req, res) => {
   const row = await one('UPDATE products SET price=$1 WHERE id=$2 AND active RETURNING *',
@@ -112,8 +130,9 @@ function managePlace(user, location, shop) {
 
 router.get('/stock', async (req, res) => {
   const [location, shopId] = viewPlace(req.user, req.query.location, req.query.shop_id);
-  res.json(await q(`SELECT p.id AS product_id, p.name, p.size, p.price, p.barcode, c.id AS category_id, c.name AS category, COALESCE(s.qty,0) AS qty
+  res.json(await q(`SELECT p.id AS product_id, p.name, p.size, p.price, p.barcode, c.id AS category_id, c.name AS category, COALESCE(s.qty,0) AS qty, ph.version::text AS photo
     FROM products p JOIN categories c ON c.id=p.category_id
+    LEFT JOIN product_photos ph ON ph.product_id=p.id
     LEFT JOIN stock s ON s.product_id=p.id AND s.location=$1 AND s.shop_id=$2
     WHERE p.active ORDER BY c.name, p.name, p.size`, [location, shopId]));
 });

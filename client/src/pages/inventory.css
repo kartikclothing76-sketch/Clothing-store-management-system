@@ -1,0 +1,38 @@
+.inv-head { position:relative; display:flex; align-items:center; gap:24px; min-height:128px; margin:-6px 0 8px; overflow:hidden; }
+.inv-head > div { position:relative; z-index:1; } .inv-head h1 { font-size:30px; font-weight:800; } .inv-head p { margin:4px 0 0; color:var(--muted); }
+.inv-head .script { position:relative; z-index:1; margin:0 auto; font:600 31px/1 Caveat,cursive; transform:rotate(-8deg); text-align:center; border-bottom:3px solid var(--brand); border-radius:0 0 50% 50%; padding-bottom:6px; }
+.inv-head img { position:absolute; right:0; top:0; height:100%; width:min(42%,420px); object-fit:cover; mask-image:linear-gradient(90deg,transparent,#000 40%); }
+.inventory > .bar { align-items:center; } .inventory > .bar .tabs { margin:0 auto 0 0; } .inventory > .bar label { flex-direction:row; align-items:center; min-width:0; }
+.inv-stats { display:grid; grid-template-columns:repeat(auto-fit,minmax(210px,1fr)); gap:14px; margin-bottom:18px; }
+.inv-stat { display:flex; align-items:center; gap:14px; background:#fff; border:1px solid var(--line); border-radius:18px; padding:16px; box-shadow:var(--shadow); min-width:0; }
+.inv-stat > div { display:flex; flex-direction:column; min-width:0; } .inv-stat span { font-size:13.5px; } .inv-stat b { font-size:25px; font-weight:800; line-height:1.2; }
+.inv-stat small { color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.export { background:#16a870; padding:9px 18px; }
+.inv-tools { display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin-bottom:12px; }
+.chips { display:flex; flex-wrap:wrap; gap:8px; margin-right:auto; }
+.chips button { background:#fff; color:var(--ink); border:1px solid var(--line); border-radius:99px; padding:8px 16px; font-size:13.5px; font-weight:600; }
+.chips button.on { background:var(--brand); border-color:var(--brand); color:#fff; }
+.inv-search { display:flex; align-items:center; gap:8px; background:#f6f7f9; border-radius:99px; padding:0 14px; width:min(260px,100%); color:var(--muted); }
+.inv-search:focus-within { outline:2px solid var(--brand); }
+.inv-search input { border:0; background:none; padding:9px 0; } .inv-search input:focus { outline:0; }
+.inv-tools select { width:auto; border-radius:99px; padding:8px 12px; }
+.inv-table th { background:none; text-transform:none; letter-spacing:0; font-size:14px; color:var(--ink); }
+.inv-table td { padding-block:9px; }
+.who-product { display:flex; align-items:center; gap:12px; min-width:170px; } .who-product > span:last-child { display:flex; flex-direction:column; } .who-product small { color:var(--muted); }
+.level { min-width:150px; } .level > span { display:flex; justify-content:space-between; gap:10px; font-size:13.5px; } .level small { color:var(--muted); }
+.level > i { display:block; height:7px; border-radius:99px; background:#eceef2; margin-top:4px; overflow:hidden; }
+.level i i { display:block; height:100%; border-radius:99px; background:#16b978; } .level i i.low { background:#fd7e14; }
+.status { display:inline-block; white-space:nowrap; border-radius:99px; padding:5px 13px; font-size:12.5px; font-weight:700; border:1px solid; }
+.status.green { background:#e9f9f1; color:#0b7a52; border-color:#b7ebd3; } .status.amber { background:#fff2e6; color:#c2540a; border-color:#ffd3ac; } .status.red { background:#fff0f0; color:#c92a2a; border-color:#ffc9c9; }
+.more { background:none; border:0; color:var(--ink); padding:4px 8px; }
+.pager { display:flex; justify-content:space-between; align-items:center; gap:8px; margin-top:14px; flex-wrap:wrap; }
+.pager div { display:flex; align-items:center; gap:4px; } .pager em { font-style:normal; color:var(--muted); margin:0 4px; }
+.pager div button { width:34px; height:34px; padding:0; border-radius:50%; background:none; color:var(--ink); } .pager div button.on { background:var(--brand); color:#fff; }
+@media (max-width:1000px) { .inv-head .script { display:none; } }
+@media (max-width:760px) {
+  .inv-head { min-height:0; } .inv-head img { display:none; } .inv-head h1 { font-size:23px; }
+  .inv-stats { grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; } .inv-stat { flex-direction:column; align-items:flex-start; gap:8px; padding:12px; }
+  .inv-stat > div { max-width:100%; }
+  .inv-search { width:100%; } .inv-tools select { width:100%; }
+  .pager div { order:-1; width:100%; justify-content:center; }
+}

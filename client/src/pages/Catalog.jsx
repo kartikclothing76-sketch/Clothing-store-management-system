@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { api } from '../api';
 import { CameraScanner, Labels } from '../barcode';
+import { ProductImage, shrinkPhoto } from '../product';
 import { PageHead, Form, Modal, Table, isBoss, rupees, useAction, useApp, useData } from '../ui';
 
 export default function Catalog() {
@@ -30,10 +31,21 @@ export default function Catalog() {
         <div className="bar"><h2>Products</h2><button className="ghost" disabled={!products.data?.length} onClick={() => setModal({ type: 'labels', products: products.data })}>Print all labels</button>
           {canProduct && <button onClick={() => { setCode(''); setModal({ type: 'product' }); }}>Add product</button>}</div>
         <Table rows={products.data} error={products.error} columns={[
+          ['Photo', (p) => <span className="thumb"><ProductImage product={p} size={20} /></span>],
           ['Category', 'category'], ['Name', 'name'], ['Size', 'size'], ['Price (incl. GST)', (p) => rupees(p.price)],
           ['Barcode', (p) => <code>{p.barcode}</code>],
           ['', (p) => (
             <div className="actions">
+              {canProduct && (
+                <label className="button ghost upload">{p.photo ? 'Change photo' : 'Add photo'}
+                  <input type="file" accept="image/*" onChange={(e) => {
+                    const file = e.target.files[0];
+                    e.target.value = '';
+                    if (file) run(async () => { await api.put(`/products/${p.id}/photo`, { photo: await shrinkPhoto(file) }); done('Photo saved'); });
+                  }} />
+                </label>
+              )}
+              {canProduct && p.photo && <button className="ghost" onClick={() => run(async () => { await api.put(`/products/${p.id}/photo`, { photo: null }); done('Photo removed'); })}>Remove photo</button>}
               <button className="ghost" onClick={() => setModal({ type: 'labels', products: [p] })}>Label</button>
               {canProduct && <button className="ghost" onClick={() => setModal({ type: 'barcode', product: p })}>Edit barcode</button>}
               {boss && <button className="ghost" onClick={() => setModal({ type: 'price', product: p })}>Change price</button>}

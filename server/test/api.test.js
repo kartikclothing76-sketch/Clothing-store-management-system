@@ -460,6 +460,24 @@ test('there is only one admin', async () => {
   assert.equal((await q('SELECT role FROM users WHERE id=$1', [other.id]))[0].role, 'owner');
 });
 
+test('product photos: only storage and bosses upload, only real pictures, shown by version', async () => {
+  const [p] = await call('admin', 'GET', '/products');
+  const jpeg = `data:image/jpeg;base64,${Buffer.from([0xff, 0xd8, 0xff, 0xd9]).toString('base64')}`;
+  await call('admin', 'PUT', `/products/${p.id}/photo`, { photo: 'data:image/svg+xml;base64,PHN2Zz4=' }, 400);
+  await call('admin', 'PUT', `/products/${p.id}/photo`, { photo: `data:image/png;base64,${Buffer.from('<script>').toString('base64')}` }, 400);
+  await call('admin', 'PUT', `/products/${p.id}/photo`, { photo: jpeg });
+  const after = (await call('admin', 'GET', '/products')).find((x) => x.id === p.id);
+  assert.ok(after.photo);
+  const res = await fetch(`${base}/photos/${p.id}?v=${after.photo}`);
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get('content-type'), 'image/jpeg');
+  assert.equal((await fetch(`${base}/photos/999999999999`)).status, 404);
+  assert.equal((await fetch(`${base}/photos/abc`)).status, 404);
+  await call(null, 'PUT', `/products/${p.id}/photo`, { photo: null }, 401);
+  await call('admin', 'PUT', `/products/${p.id}/photo`, { photo: null });
+  assert.equal((await fetch(`${base}/photos/${p.id}`)).status, 404);
+});
+
 test('removing a shop needs empty stock and disables its users', async () => {
   await call('owner', 'DELETE', `/shops/${ids.shop}`, null, 409);
   await call('owner', 'DELETE', `/shops/${ids.other}`);
