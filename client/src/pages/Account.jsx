@@ -1,0 +1,73 @@
+import { api, session } from '../api';
+import { Form, PageHead, ROLE_NAMES, isBoss, useAction, useApp, useData } from '../ui';
+
+export function SettingsPage() {
+  const { user, toast } = useApp();
+  return (
+    <>
+      <PageHead title="Settings" />
+      <div className="two">
+        <section>
+          <h2>Your account</h2>
+          <dl>
+            <dt>Name</dt><dd>{user.name}</dd>
+            <dt>Username</dt><dd>{user.username}</dd>
+            <dt>Role</dt><dd>{ROLE_NAMES[user.role]}</dd>
+            {user.shop_name && <><dt>Shop</dt><dd>{user.shop_name}</dd></>}
+          </dl>
+        </section>
+        <EmailSettings />
+        <section>
+          <h2>Change password</h2>
+          <Form submit="Change password" fields={[
+            { name: 'current', label: 'Current password', type: 'password', required: true, autoComplete: 'current-password' },
+            { name: 'next', label: 'New password (8+ characters)', type: 'password', required: true, minLength: 8, autoComplete: 'new-password' },
+          ]} onSubmit={async (v) => { session.token = (await api.post('/auth/password', v)).token; toast('Password changed'); }} />
+        </section>
+      </div>
+    </>
+  );
+}
+
+function EmailSettings() {
+  const { user, toast } = useApp();
+  const status = useData(isBoss(user) ? '/email-status' : null);
+  const [run, busy] = useAction();
+  return (
+    <section>
+      <h2>Email alerts</h2>
+      <p className="muted">Shop storage managers are emailed when the shop floor runs low; main storage managers when a shop storage runs low.</p>
+      <Form submit="Save email" initial={{ email: user.email }} fields={[{ name: 'email', label: 'Your email', type: 'email' }]}
+        onSubmit={async (v) => { await api.put('/my-email', v); user.email = v.email.trim(); toast('Email saved'); }} />
+      {status.data && (status.data.configured
+        ? <button className="ghost" disabled={busy} onClick={() => run(() => api.post('/email-test'), 'Test email sent')}>Send me a test email</button>
+        : <p className="error">Email sending is not set up on the server yet. See DEPLOY.md.</p>)}
+    </section>
+  );
+}
+
+export function Help() {
+  const { user } = useApp();
+  const boss = isBoss(user);
+  const is = (...roles) => boss || roles.includes(user.role);
+  const topics = [
+    boss && ['Set up a new shop', 'Open Users & shops → Shops → Add shop, then add its shop keeper and storage manager under Users.'],
+    is('shopkeeper') && ['Make a bill', 'Open New bill, add items, enter discount and payment mode, then Generate bill. Print it or save it as PDF.'],
+    is('shopkeeper') && ['Fix a wrong bill', 'Open the bill. On the same day use Cancel bill; later use Return items, which creates a credit note.'],
+    is('shopkeeper') && ['Scan barcodes', 'On New bill, scan with a USB or Bluetooth scanner, or press Camera. Print labels under Categories & products.'],
+    is('shopkeeper') && ['Reprint a bill', 'Open Bill / Invoice and search by bill number, customer name or phone.'],
+    is('shopkeeper') && ['Ask for more stock', 'Open Stock management → Shop floor → Request next to the item.'],
+    is('main_storage') && ['Receive and send stock', 'Open Stock management → Main storage. Add stock records a delivery; Send moves it to a shop storage.'],
+    is('shop_storage') && ['Fill the shop floor', 'Open Stock requests and press Send, or go to Stock management → Shop storage → Send.'],
+    is('shopkeeper') && ['Record leave and pay salary', 'Use Employees & leave to record leave, then Salary to review the month and Mark paid.'],
+    ['Forgot a password', 'An admin or owner can set a new one under Users.'],
+  ].filter(Boolean);
+  return (
+    <>
+      <PageHead title="Help & Support" />
+      <div className="two">
+        {topics.map(([title, body]) => <section key={title}><h2>{title}</h2><p className="muted">{body}</p></section>)}
+      </div>
+    </>
+  );
+}

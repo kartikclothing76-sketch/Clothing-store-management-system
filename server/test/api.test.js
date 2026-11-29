@@ -1,0 +1,314 @@
+// Runs against an EMPTY throwaway database: TEST_DATABASE_URL=postgres://... npm test
+const { test, before, after } = require('node:test');
+const assert = require('node:assert/strict');
+const ExcelJS = require('exceljs');
+
+if (!process.env.TEST_DATABASE_URL) throw new Error('Set TEST_DATABASE_URL to an empty test database');
+process.env.DATABASE_URL = process.env.TEST_DATABASE_URL;
+process.env.JWT_SECRET = 'test-secret-test-secret-test-secret-123';
+
+const bcrypt = require('bcryptjs');
+const { pool, q, migrate } = require('../src/db');
+const app = require('../src/app');
+const { lineAmounts, financialYear, returnAmounts } = require('../src/billing');
+const { deductions, cappedPfWage } = require('../src/payroll');
+const { ean13 } = require('../src/barcode');
+const mailer = require('../src/mailer');
+const { slip } = require('../src/salary');
+
+let server, base;
+const tokens = {};
+const ids = {};
+
+async function call(who, method, url, body, expected) {
+  const isForm = body instanceof FormData;
+  const res = await fetch(base + url, {
+    method,
+    headers: { ...(who && { Authorization: `Bearer ${tokens[who]}` }), ...(!isForm && { 'Content-Type': 'application/json' }) },
+    body: body ? (isForm ? body : JSON.stringify(body)) : undefined,
+  });
+  const type = res.headers.get('content-type') || '';
+  const data = type.includes('json') ? await res.json() : Buffer.from(await res.arrayBuffer());
+  const want = expected ?? (res.status < 300 ? res.status : 200);
+  assert.equal(res.status, want, `${who} ${method} ${url} -> ${res.status} ${type.includes('json') ? JSON.stringify(data) : ''}`);
+  return data;
+}
+const login = async (who, password = 'Passw0rd!') => { tokens[who] = (await call(null, 'POST', '/auth/login', { username: who, password })).token; };
+const qty = async (location, shop = ids.shop) =>
+  (await call('admin', 'GET', `/stock?location=${location}&shop_id=${shop}`)).find((r) => r.product_id === ids.shirt).qty;
+
+before(async () => {
+  await migrate();
+  assert.equal((await q('SELECT COUNT(*)::int AS n FROM users'))[0].n, 0, 'test database must be empty');
+  await q(`INSERT INTO users (name,username,password_hash,role) VALUES ('Secret Admin','admin',$1,'admin')`, [await bcrypt.hash('Passw0rd!', 10)]);
+  server = app.listen(0);
+  base = `http://localhost:${server.address().port}/api`;
+  await login('admin');
+});
+after(async () => { server.close(); await pool.end(); });
+
+test('GST and salary arithmetic', () => {
+  assert.deepEqual(lineAmounts(1050, 1, 0), { rate: 5, discount: 0, total: 105000, cgst: 2500, sgst: 2500, taxable: 100000 });
+  assert.equal(lineAmounts(2625, 1, 0).rate, 5);
+  assert.equal(lineAmounts(2626, 1, 0).rate, 18);
+  assert.equal(lineAmounts(3000, 2, 20).rate, 5);
+  assert.equal(financialYear('2027-03-31'), '2627');
+  assert.equal(financialYear('2027-04-01'), '2728');
+  const e = { salary: 30000, paid_leaves: 2, join_date: '2026-01-01', left_date: null };
+  const s = slip(e, [{ from_date: '2026-10-30', to_date: '2026-11-05' }], '2026-11');
+  assert.deepEqual([s.leave_days, s.unpaid_days, s.deduction, s.net], [5, 3, 3000, 27000]);
+  assert.equal(slip({ ...e, join_date: '2026-11-16' }, [], '2026-11').net, 15000);
+});
+
+test('shops and users; owner cannot see admins or logs', async () => {
+  ids.shop = (await call('admin', 'POST', '/shops', { name: 'Shop A' })).id;
+  ids.other = (await call('admin', 'POST', '/shops', { name: 'Shop B' })).id;
+  for (const [username, role, shop_id] of [['owner', 'owner'], ['keeper', 'shopkeeper', ids.shop], ['store', 'shop_storage', ids.shop], ['central', 'main_storage'], ['keeperb', 'shopkeeper', ids.other]]) {
+    await call('admin', 'POST', '/users', { name: username, username, role, shop_id, password: 'Passw0rd!' });
+    await login(username);
+  }
+  const seen = await call('owner', 'GET', '/users');
+  assert.ok(!seen.some((u) => u.role === 'admin'));
+  const adminId = (await call('admin', 'GET', '/users')).find((u) => u.role === 'admin').id;
+  await call('owner', 'DELETE', `/users/${adminId}`, null, 404);
+  await call('owner', 'POST', '/users', { name: 'x', username: 'xyz', role: 'admin', password: 'Passw0rd!' }, 400);
+  await call('owner', 'GET', '/logs', null, 404);
+  assert.ok((await call('admin', 'GET', '/logs')).length > 0);
+  await call('keeper', 'GET', '/users', null, 403);
+  await call('keeper', 'POST', '/shops', { name: 'Nope' }, 403);
+  await call(null, 'GET', '/shops', null, 401);
+});
+
+test('stock moves down the chain and raises alerts', async () => {
+  ids.cat = (await call('keeper', 'POST', '/categories', { name: 'Shirts', hsn: '6205' })).id;
+  ids.shirt = (await call('central', 'POST', '/products', { category_id: ids.cat, name: 'Shirt', size: 'M', price: 1050 })).id;
+  await call('admin', 'POST', '/stock/receive', { product_id: ids.shirt, qty: 500 });
+  await call('admin', 'POST', '/stock/adjust', { location: 'main', product_id: ids.shirt, delta: -1, note: 'damaged' });
+  const send = (who, to, n, status) => call(who, 'POST', '/stock/transfer', { to, shop_id: ids.shop, product_id: ids.shirt, qty: n }, status);
+
+  await send('central', 'storage', 120);
+  assert.deepEqual([await qty('main'), await qty('storage')], [379, 120]);
+  await send('central', 'shop', 1, 403);
+  await send('store', 'storage', 1, 403);
+  await send('store', 'shop', 121, 409);
+  await send('store', 'shop', 15);
+  assert.deepEqual([await qty('storage'), await qty('shop')], [105, 15]);
+  assert.equal((await call('central', 'GET', '/alerts')).length, 0);
+
+  await send('store', 'shop', 6); // storage 99 -> main manager is told
+  const central = await call('central', 'GET', '/alerts');
+  assert.deepEqual([central.length, central[0].qty, central[0].location], [1, 99, 'storage']);
+
+  await call('keeper', 'POST', '/requests', { product_id: ids.shirt, qty: 5 });
+  const [r] = await call('store', 'GET', '/requests');
+  await call('store', 'POST', `/requests/${r.id}/send`, { qty: 5 });
+  await call('store', 'POST', `/requests/${r.id}/send`, { qty: 5 }, 409);
+  assert.deepEqual([await qty('storage'), await qty('shop')], [94, 26]);
+  await send('central', 'storage', 10); // back to 104 -> alert clears
+  assert.equal((await call('central', 'GET', '/alerts')).length, 0);
+  await call('keeperb', 'GET', `/stock?location=shop&shop_id=${ids.shop}`, null, 403);
+  await call('keeper', 'DELETE', `/categories/${ids.cat}`, null, 409);
+});
+
+test('billing deducts shop stock, saves the bill, reports and PDFs work', async () => {
+  const sell = (n, status) => call('keeper', 'POST', '/bills', { payment_mode: 'UPI', items: [{ product_id: ids.shirt, qty: n }] }, status);
+  await sell(100, 409);
+  const { id } = await sell(17); // 26 -> 9
+  const bill = await call('keeper', 'GET', `/bills/${id}`);
+  assert.match(bill.bill_no, /^S\d+\/\d{4}\/00001$/); // the failed bill used no number
+  assert.deepEqual([bill.total, bill.taxable, bill.cgst, bill.sgst], [17850, 17000, 425, 425]);
+  assert.equal(await qty('shop'), 9);
+  const low = await call('store', 'GET', '/alerts');
+  assert.deepEqual([low.length, low[0].qty], [1, 9]);
+  await call('keeperb', 'GET', `/bills/${id}`, null, 403);
+  await call('store', 'GET', '/reports/sales', null, 403);
+  for (const format of ['a4', 'thermal']) {
+    assert.equal((await call('keeper', 'GET', `/bills/${id}/pdf?format=${format}`)).subarray(0, 4).toString(), '%PDF');
+  }
+  for (const period of ['day', 'week', 'month', 'year', 'fy']) {
+    const r = await call('keeper', 'GET', `/reports/sales?period=${period}`);
+    assert.deepEqual([r.summary.bills, r.summary.total], [1, 17850], period);
+  }
+  assert.ok((await call('keeper', 'GET', '/reports/sales?period=month&format=xlsx')).length > 1000);
+  await sell(1); // concurrent selling of the last pieces never goes negative
+  const results = await Promise.all([1, 2, 3].map(() => fetch(`${base}/bills`, {
+    method: 'POST', headers: { Authorization: `Bearer ${tokens.keeper}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ payment_mode: 'Cash', items: [{ product_id: ids.shirt, qty: 5 }] }),
+  }).then((r) => r.status)));
+  assert.deepEqual(results.sort(), [201, 409, 409]);
+  assert.equal(await qty('shop'), 3);
+});
+
+test('dashboard, search and bill list respect roles', async () => {
+  for (const period of ['week', 'month', 'year']) {
+    const d = await call('keeper', 'GET', `/dashboard?period=${period}`);
+    assert.equal(d.sales.current.orders, 3, period);
+    assert.equal(d.sales.series.reduce((t, r) => t + r.sales, 0), d.sales.current.sales, period);
+    assert.equal(d.stock.trend.at(-1), d.stock.pieces, period);
+    assert.equal(d.stock.openingPieces, 0, period); // everything in the test arrived this period
+  }
+  assert.equal((await call('store', 'GET', '/dashboard')).sales, undefined);
+  assert.equal((await call('central', 'GET', '/dashboard')).sales, undefined);
+  assert.ok((await call('central', 'GET', '/activity')).every((a) => a.type === 'stock'));
+  assert.ok((await call('keeper', 'GET', '/activity')).some((a) => a.type === 'bill'));
+  assert.equal((await call('keeperb', 'GET', '/bills')).length, 0);
+  assert.equal((await call('keeper', 'GET', '/bills')).length, 3);
+  await call('store', 'GET', '/bills', null, 403);
+  assert.equal((await call('keeper', 'GET', '/search?q=shirt')).products.length, 1);
+  assert.equal((await call('store', 'GET', '/search?q=S1')).bills.length, 0);
+  assert.equal((await call('keeper', 'GET', '/search?q=%25%25')).products.length, 0);
+});
+
+test('employees, bulk upload, leave and salary', async () => {
+  const upload = async (rows, status) => {
+    const wb = new ExcelJS.Workbook();
+    const ws = wb.addWorksheet('Report');
+    ws.addRow(['Code', 'Name', 'Phone', 'Designation', 'Monthly Salary', 'Paid Leaves Per Month', 'Joining Date (YYYY-MM-DD)']);
+    rows.forEach((r) => ws.addRow(r));
+    const form = new FormData();
+    form.append('file', new Blob([await wb.xlsx.writeBuffer()]), 'e.xlsx');
+    return call('keeper', 'POST', '/employees-bulk', form, status);
+  };
+  const bad = await upload([['E1', 'Asha', '', 'Sales', 30000, 2, '2026-01-01'], ['E2', '', '', '', -1, 2, 'x']], 400);
+  assert.match(bad.details[0], /^Row 3/);
+  assert.equal((await call('keeper', 'GET', '/employees')).length, 0);
+  assert.equal((await upload([['E1', 'Asha', 9876543210, 'Sales', 30000, 2, new Date('2026-01-01')], ['E2', 'Ravi', '', '', 20000, '', '2026-01-01']])).added, 2);
+  const emp = (await call('keeper', 'GET', '/employees'))[0];
+  await call('keeper', 'POST', `/employees/${emp.id}/leaves`, { from_date: '2026-10-05', to_date: '2026-10-07' });
+  await call('keeper', 'POST', `/employees/${emp.id}/leaves`, { from_date: '2026-10-07', to_date: '2026-10-08' }, 409);
+  const s = await call('keeper', 'GET', `/salary/${emp.id}?month=2026-10`);
+  assert.deepEqual([s.leave_days, s.unpaid_days, s.net], [3, 1, 29032.26]);
+  await call('keeper', 'POST', `/salary/${emp.id}/pay`, { month: '2026-10' });
+  await call('keeper', 'POST', `/salary/${emp.id}/pay`, { month: '2026-10' }, 409);
+  await call('keeper', 'POST', `/employees/${emp.id}/leaves`, { from_date: '2026-10-20', to_date: '2026-10-20' }, 409);
+  await call('keeperb', 'GET', `/salary/${emp.id}?month=2026-10`, null, 403);
+  await call('store', 'GET', '/employees', null, 403);
+  assert.equal((await call('keeper', 'GET', '/salary?month=2026-10')).length, 2);
+  assert.ok((await call('keeper', 'GET', '/salary?month=2026-10&format=xlsx')).length > 1000);
+  assert.ok((await call('keeper', 'GET', '/employees-template')).length > 1000);
+});
+
+test('PF, ESI, half days, barcode digit and refund rounding', () => {
+  assert.equal(cappedPfWage(40000, '2026-08'), 15000);
+  assert.equal(cappedPfWage(40000, '2026-10'), 25000);
+  assert.equal(Math.round(cappedPfWage(20000, '2026-09') * 100) / 100, 17333.33);
+  const d = deductions({ salary: 20000, pf: true, eps: true, esi: true }, '2026-10', 20000, 31);
+  assert.deepEqual([d.pf_employee, d.eps_employer, d.pf_employer, d.edli, d.esi_employee, d.esi_employer], [2400, 1666, 734, 100, 150, 650]);
+  assert.equal(deductions({ salary: 20000, pf: true, eps: false }, '2026-10', 20000, 31).pf_employer, 2400);
+  assert.equal(deductions({ salary: 40000, basic: 10000, pf: true, eps: true }, '2026-10', 40000, 31).statutory_wages, 20000); // 50% floor
+  assert.equal(deductions({ salary: 5000, esi: true }, '2026-10', 5000, 31).esi_employee, 0); // under Rs 176 a day
+  const s = slip({ salary: 30000, paid_leaves: 0, join_date: '2026-01-01' }, [{ from_date: '2026-11-03', to_date: '2026-11-03', half_day: true }], '2026-11');
+  assert.deepEqual([s.leave_days, s.deduction, s.net], [0.5, 500, 29500]);
+  assert.equal(ean13(1), '2000000000015');
+  const item = { qty: 3, total: 100, cgst: 2.38, sgst: 2.38, igst: 0, discount: 0 };
+  const parts = [0, 1, 2].map((before) => returnAmounts(item, before, 1));
+  assert.deepEqual(['total', 'cgst', 'taxable'].map((k) => parts.reduce((t, x) => t + x[k], 0)), [10000, 238, 9524]);
+});
+
+test('returns and same-day cancellation reverse stock and sales', async () => {
+  await call('admin', 'POST', '/stock/transfer', { to: 'shop', shop_id: ids.shop, product_id: ids.shirt, qty: 10 });
+  const stockBefore = await qty('shop');
+  const before = (await call('keeper', 'GET', '/reports/sales')).summary;
+  const sell = async (n) => (await call('keeper', 'POST', '/bills', { payment_mode: 'Cash', discount_percent: 7, items: [{ product_id: ids.shirt, qty: n }] })).id;
+
+  const wrong = await sell(2);
+  await call('keeperb', 'POST', `/bills/${wrong}/cancel`, { reason: 'x' }, 403);
+  await call('keeper', 'POST', `/bills/${wrong}/cancel`, {}, 400);
+  await call('keeper', 'POST', `/bills/${wrong}/cancel`, { reason: 'Wrong item' });
+  await call('keeper', 'POST', `/bills/${wrong}/cancel`, { reason: 'again' }, 409);
+  assert.equal(await qty('shop'), stockBefore);
+  assert.deepEqual((await call('keeper', 'GET', '/reports/sales')).summary, before);
+
+  const id = await sell(3);
+  const bill = await call('keeper', 'GET', `/bills/${id}`);
+  const item = bill.items[0].id;
+  const back = (n, restock, status) => call('keeper', 'POST', `/bills/${id}/returns`, { reason: 'Size', refund_mode: 'Cash', items: [{ bill_item_id: item, qty: n, restock }] }, status);
+  await back(4, true, 409);
+  const first = (await back(1, true)).id;
+  assert.equal(await qty('shop'), stockBefore - 2);
+  await call('keeper', 'POST', `/bills/${id}/cancel`, { reason: 'x' }, 409);
+  const results = await Promise.all([1, 2].map(() => fetch(`${base}/bills/${id}/returns`, {
+    method: 'POST', headers: { Authorization: `Bearer ${tokens.keeper}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ reason: 'Damaged', refund_mode: 'UPI', items: [{ bill_item_id: item, qty: 2, restock: false }] }),
+  }).then((r) => r.status)));
+  assert.deepEqual(results.sort(), [201, 409]); // the same pieces cannot be refunded twice
+  assert.equal(await qty('shop'), stockBefore - 2); // damaged pieces are not restocked
+  const after = (await call('keeper', 'GET', '/reports/sales')).summary;
+  assert.equal(after.bills, before.bills + 1);
+  assert.equal(Math.round(after.total * 100), Math.round(before.total * 100)); // fully returned
+  assert.equal(Math.round(after.taxable * 100), Math.round(before.taxable * 100));
+  const note = await call('keeper', 'GET', `/returns/${first}`);
+  assert.match(note.credit_no, /^CN\d+\/\d{4}\/00001$/);
+  const full = await call('keeper', 'GET', `/bills/${id}`);
+  assert.deepEqual([full.can_return, full.can_cancel, full.returns.length, full.items[0].returned_qty], [false, false, 2, 3]);
+  const old = await sell(1);
+  await q(`UPDATE bills SET created_at = now() - interval '2 days' WHERE id=$1`, [old]);
+  await call('keeper', 'POST', `/bills/${old}/cancel`, { reason: 'late' }, 409);
+  assert.ok((await call('keeper', 'GET', '/reports/sales?period=month&format=xlsx')).length > 1000);
+  const dash = await call('keeper', 'GET', '/dashboard');
+  assert.equal(Math.round(dash.sales.series.reduce((t, r) => t + r.sales, 0) * 100), Math.round(dash.sales.current.sales * 100));
+});
+
+test('delivery to another state is billed with IGST', async () => {
+  const body = { payment_mode: 'UPI', customer_name: 'Kiran', supply_state: '29', delivery_address: '4 Brigade Road, Bengaluru', items: [{ product_id: ids.shirt, qty: 1 }] };
+  await call('keeper', 'POST', '/bills', body, 400); // shop has no GSTIN yet
+  await call('admin', 'PUT', `/shops/${ids.shop}`, { name: 'Shop A', gstin: '27ABCDE1234F1Z5' });
+  await call('keeper', 'POST', '/bills', { ...body, delivery_address: '' }, 400);
+  const bill = await call('keeper', 'GET', `/bills/${(await call('keeper', 'POST', '/bills', body)).id}`);
+  assert.deepEqual([bill.igst, bill.cgst, bill.sgst, bill.taxable, bill.total], [50, 0, 0, 1000, 1050]);
+  for (const format of ['a4', 'thermal']) assert.equal((await call('keeper', 'GET', `/bills/${bill.id}/pdf?format=${format}`)).subarray(0, 4).toString(), '%PDF');
+  const local = await call('keeper', 'GET', `/bills/${(await call('keeper', 'POST', '/bills', { ...body, supply_state: '27' })).id}`);
+  assert.deepEqual([local.igst, local.cgst, local.supply_state], [0, 25, '']);
+});
+
+test('barcodes are generated, unique and searchable', async () => {
+  const list = await call('keeper', 'GET', '/products');
+  const shirt = list.find((p) => p.id === ids.shirt);
+  assert.equal(shirt.barcode, ean13(ids.shirt));
+  await call('central', 'POST', '/products', { category_id: ids.cat, name: 'Shirt', size: 'L', price: 900, barcode: shirt.barcode }, 409);
+  const other = await call('central', 'POST', '/products', { category_id: ids.cat, name: 'Shirt', size: 'L', price: 900, barcode: '8901234567894' });
+  await call('central', 'PUT', `/products/${other.id}/barcode`, { barcode: shirt.barcode }, 409);
+  await call('keeper', 'PUT', `/products/${other.id}/barcode`, { barcode: 'ABCD' }, 403);
+  assert.equal((await call('keeper', 'GET', '/search?q=8901234567894')).products.length, 1);
+});
+
+test('low stock email goes to the right manager, once, and retries on failure', async () => {
+  await call('central', 'PUT', '/my-email', { email: 'central@example.com' });
+  await call('store', 'PUT', '/my-email', { email: 'store@example.com' });
+  await call('store', 'PUT', '/my-email', { email: 'a@b.com\r\nBcc: x@y.com' }, 400);
+  await q('UPDATE alerts SET emailed_at=NULL, email_attempts=0');
+  const open = (await q('SELECT location FROM alerts WHERE resolved_at IS NULL')).map((a) => a.location);
+  assert.ok(open.length > 0);
+  const silent = console.error;
+  console.error = () => {};
+  assert.equal(await mailer.flushAlerts(async () => { throw new Error('down'); }), 0);
+  console.error = silent;
+  const mails = [];
+  const collect = async (m) => { mails.push(m); };
+  await mailer.flushAlerts(collect);
+  const expected = [...new Set(open)].map((l) => (l === 'shop' ? 'store@example.com' : 'central@example.com')).sort();
+  assert.deepEqual(mails.map((m) => m.to).sort(), expected);
+  assert.equal(await mailer.flushAlerts(collect), 0);
+  await call('owner', 'POST', '/email-test', {}, 400); // not configured
+});
+
+test('PF, ESI and half-day leave through the API', async () => {
+  const body = { code: 'P1', name: 'Pooja', salary: 20000, paid_leaves: 0, join_date: '2026-01-01', pf: 'yes', esi: 'yes' };
+  await call('keeper', 'POST', '/employees', { ...body, basic: 30000 }, 400);
+  await call('keeper', 'POST', '/employees', body);
+  const emp = (await call('keeper', 'GET', '/employees')).find((e) => e.code === 'P1');
+  await call('keeper', 'POST', `/employees/${emp.id}/leaves`, { from_date: '2026-10-05', to_date: '2026-10-06', half_day: true }, 400);
+  await call('keeper', 'POST', `/employees/${emp.id}/leaves`, { from_date: '2026-10-05', to_date: '2026-10-05', half_day: true });
+  const s = await call('keeper', 'GET', `/salary/${emp.id}?month=2026-10`);
+  assert.deepEqual([s.leave_days, s.deduction, s.pf_employee, s.esi_employee, s.net], [0.5, 322.58, 2361, 148, 17168.42]);
+  await call('keeper', 'PUT', `/employees/${emp.id}`, { code: 'P1', name: 'Pooja K', salary: 20000, paid_leaves: 0, join_date: '2026-01-01' });
+  assert.equal((await call('keeper', 'GET', '/employees')).find((e) => e.id === emp.id).pf, true); // not silently cleared
+  await call('keeper', 'POST', `/salary/${emp.id}/pay`, { month: '2026-10' });
+  assert.equal((await call('keeper', 'GET', `/salary/${emp.id}?month=2026-10`)).net, 17168.42);
+});
+
+test('removing a shop needs empty stock and disables its users', async () => {
+  await call('owner', 'DELETE', `/shops/${ids.shop}`, null, 409);
+  await call('owner', 'DELETE', `/shops/${ids.other}`);
+  await call('keeperb', 'GET', '/shops', null, 401);
+});

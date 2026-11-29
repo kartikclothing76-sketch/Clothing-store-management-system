@@ -1,0 +1,159 @@
+import { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import { NavLink } from 'react-router-dom';
+import { BarChart3, Boxes, ClipboardList, FilePlus2, Headset, Package, ReceiptText, ScrollText, Settings, Store, UserCog, Users, Wallet } from 'lucide-react';
+import rail from './assets/rail.jpg';
+import { api } from './api';
+
+export const App = createContext(null);
+export const useApp = () => useContext(App);
+
+export const rupees = (n) => `₹${Number(n || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+export const dateTime = (d) => new Date(d).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' });
+export const today = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+export const isBoss = (u) => u.role === 'admin' || u.role === 'owner';
+export const ROLE_NAMES = { admin: 'Admin', owner: 'Owner', shopkeeper: 'Shop keeper', shop_storage: 'Shop storage manager', main_storage: 'Main storage manager' };
+
+/** Load data from the API; pass null to skip. */
+export function useData(url) {
+  const [state, setState] = useState({ url: null, data: null, error: '' });
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    let live = true;
+    if (!url) return undefined;
+    api.get(url).then(
+      (data) => live && setState({ url, data, error: '' }),
+      (e) => live && setState({ url, data: null, error: e.message }));
+    return () => { live = false; };
+  }, [url, tick]);
+  const reload = useCallback(() => setTick((t) => t + 1), []);
+  const fresh = state.url === url;
+  return { data: fresh ? state.data : null, error: fresh ? state.error : '', reload };
+}
+
+/** Run an action and show its result or error. */
+export function useAction() {
+  const { toast } = useApp();
+  const [busy, setBusy] = useState(false);
+  const run = async (fn, done) => {
+    setBusy(true);
+    try { await fn(); if (done) toast(done); return true; }
+    catch (e) { toast([e.message, ...(e.details || []).slice(0, 10)].join('\n'), true); return false; }
+    finally { setBusy(false); }
+  };
+  return [run, busy];
+}
+
+/** Shop selector for admin/owner/main storage; shop users are fixed to their own shop. */
+export function ShopPicker({ value, onChange, all }) {
+  const { user, shops } = useApp();
+  if (user.shop_id) return <span className="tag">{user.shop_name}</span>;
+  return (
+    <label>Shop
+      <select value={value} onChange={(e) => onChange(e.target.value)}>
+        <option value="">{all ? 'All shops' : 'Select shop…'}</option>
+        {shops.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+      </select>
+    </label>
+  );
+}
+export function useShop() {
+  const { user, shops } = useApp();
+  const [shop, setShop] = useState('');
+  const value = user.shop_id ? String(user.shop_id) : shop;
+  return [value, setShop, shops];
+}
+
+export function Table({ columns, rows, empty = 'Nothing to show yet.', error }) {
+  if (error) return <p className="error">{error}</p>;
+  if (!rows) return <p className="muted">Loading…</p>;
+  if (!rows.length) return <p className="muted">{empty}</p>;
+  return (
+    <div className="scroll">
+      <table>
+        <thead><tr>{columns.map(([h], i) => <th key={i}>{h}</th>)}</tr></thead>
+        <tbody>
+          {rows.map((r, i) => <tr key={r.id ?? r.product_id ?? r.employee_id ?? i}>{columns.map(([, f], j) => <td key={j}>{typeof f === 'function' ? f(r) : r[f]}</td>)}</tr>)}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+export function Modal({ title, onClose, children }) {
+  return (
+    <div className="overlay">
+      <div className="modal" role="dialog" aria-label={title}>
+        <header><h2>{title}</h2><button type="button" className="ghost" onClick={onClose}>Close</button></header>
+        {children}
+      </div>
+    </div>
+  );
+}
+
+/** fields: [{name, label, type, options:[[value,label]], required, ...inputProps}] */
+export function Form({ fields, initial = {}, submit = 'Save', onSubmit }) {
+  const [values, setValues] = useState(() => Object.fromEntries(fields.map((f) => [f.name, initial[f.name] ?? f.default ?? ''])));
+  const [run, busy] = useAction();
+  const set = (name) => (e) => setValues((v) => ({ ...v, [name]: e.target.value }));
+  return (
+    <form className="form" onSubmit={(e) => { e.preventDefault(); run(() => onSubmit(values)); }}>
+      {fields.filter((f) => !f.show || f.show(values)).map(({ name, label, options, show, default: _d, ...props }) => (
+        <label key={name}>{label}
+          {options
+            ? <select value={values[name]} onChange={set(name)} {...props}><option value="">Select…</option>{options.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
+            : <input value={values[name]} onChange={set(name)} {...props} />}
+        </label>
+      ))}
+      <button disabled={busy}>{submit}</button>
+    </form>
+  );
+}
+
+export function Logo() {
+  return (
+    <div className="logo">
+      <svg viewBox="0 0 64 40" aria-hidden="true"><path d="M32 17c0-5 7-4.5 7-10a6.5 6.5 0 0 0-13 0M32 17 4 33c-2 1.500-1 4 2 4h52c3 0 4-2.500 2-4Z" /></svg>
+      <strong>FashionStore</strong>
+      <small>Manage • Track • Grow</small>
+    </div>
+  );
+}
+
+const HEADS = {
+  'New bill': [FilePlus2, 'Pick items, apply a discount and generate a GST bill.'],
+  'Bills & invoices': [ReceiptText, 'Find, reprint or save any saved bill.'],
+  'Sales reports': [BarChart3, 'Daily, weekly, monthly and yearly sales.'],
+  Stock: [Boxes, 'Track and move stock between storage and shop.'],
+  'Stock requests': [ClipboardList, 'Requests from the shop floor to shop storage.'],
+  'Categories & products': [Package, 'What you sell, and at what price.'],
+  'Employees & leave': [Users, 'Your team, their details and leave.'],
+  'Salary & monthly reports': [Wallet, 'Monthly salary, deductions and reports.'],
+  Shops: [Store, 'Add, edit or remove shops.'],
+  Users: [UserCog, 'Logins and roles.'],
+  'System logs': [ScrollText, 'Who did what, and when. Visible to admins only.'],
+  Settings: [Settings, 'Your account and password.'],
+  'Help & Support': [Headset, 'How to do everyday tasks.'],
+};
+
+export function PageHead({ title }) {
+  const [Icon, sub] = HEADS[title];
+  return (
+    <div className="pagehead no-print-image">
+      <span className="chip orange"><Icon size={24} /></span>
+      <div><h1>{title}</h1><p>{sub}</p></div>
+      <img src={rail} alt="" className="no-print" />
+    </div>
+  );
+}
+
+/** Tabs joining Users, Shops and Logs. */
+export function AdminTabs() {
+  const { user } = useApp();
+  return (
+    <div className="tabs no-print">
+      <NavLink to="/users">Users</NavLink>
+      <NavLink to="/shops">Shops</NavLink>
+      {user.role === 'admin' && <NavLink to="/logs">System logs</NavLink>}
+    </div>
+  );
+}

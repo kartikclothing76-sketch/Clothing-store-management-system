@@ -1,0 +1,110 @@
+import { StrictMode, useCallback, useEffect, useState } from 'react';
+import { createRoot } from 'react-dom/client';
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { BarChart3, Boxes, ClipboardList, FilePlus2, Home, Package, ReceiptText, UserCog, Users as UsersIcon, Wallet } from 'lucide-react';
+import '@fontsource-variable/urbanist';
+import '@fontsource/caveat/600.css';
+import { api, session } from './api';
+import { App, Form, Logo, useData } from './ui';
+import Layout from './Layout';
+import rail from './assets/rail.jpg';
+import Bills from './pages/Bills';
+import { Help, SettingsPage } from './pages/Account';
+import Dashboard from './pages/Dashboard';
+import Billing from './pages/Billing';
+import Bill from './pages/Bill';
+import CreditNote from './pages/CreditNote';
+import Reports from './pages/Reports';
+import Stock from './pages/Stock';
+import Requests from './pages/Requests';
+import Catalog from './pages/Catalog';
+import Employees from './pages/Employees';
+import Salary from './pages/Salary';
+import { Shops, Users, Logs } from './pages/Admin';
+import './style.css';
+
+// Admin and owner see every page except where noted. The server enforces the same rules.
+const PAGES = [
+  { path: '/', label: 'Dashboard', icon: Home, el: <Dashboard />, roles: ['shopkeeper', 'shop_storage', 'main_storage'] },
+  { path: '/billing', label: 'New bill', icon: FilePlus2, el: <Billing />, roles: ['shopkeeper'] },
+  { path: '/bills', label: 'Bill / Invoice', icon: ReceiptText, el: <Bills />, roles: ['shopkeeper'] },
+  { path: '/reports', label: 'Sales reports', icon: BarChart3, el: <Reports />, roles: ['shopkeeper'] },
+  { path: '/stock', label: 'Stock management', icon: Boxes, el: <Stock />, roles: ['shopkeeper', 'shop_storage', 'main_storage'] },
+  { path: '/requests', label: 'Stock requests', icon: ClipboardList, el: <Requests />, roles: ['shopkeeper', 'shop_storage'] },
+  { path: '/catalog', label: 'Categories & products', icon: Package, el: <Catalog />, roles: ['shopkeeper', 'main_storage'] },
+  { path: '/employees', label: 'Employees & leave', icon: UsersIcon, el: <Employees />, roles: ['shopkeeper'] },
+  { path: '/salary', label: 'Salary', icon: Wallet, el: <Salary />, roles: ['shopkeeper'] },
+  { path: '/users', label: 'Users & shops', adminLabel: 'Users, shops & logs', icon: UserCog, el: <Users />, roles: [], also: ['/shops', '/logs'] },
+  { path: '/shops', label: 'Shops', el: <Shops />, roles: [], hidden: true },
+  { path: '/logs', label: 'System logs', el: <Logs />, roles: [], adminOnly: true, hidden: true },
+];
+const canOpen = (page, role) => (page.adminOnly ? role === 'admin' : role === 'admin' || role === 'owner' || page.roles.includes(role));
+
+function Login({ onLogin }) {
+  const [error, setError] = useState('');
+  return (
+    <div className="login">
+      <div className="art">
+        <img src={rail} alt="" />
+        <p>Fashion<br />Beyond Limits</p>
+      </div>
+      <div className="box">
+        <Logo />
+        <h1>Welcome back</h1>
+        <p className="muted">Sign in to manage your clothing store.</p>
+        <Form submit="Sign in"
+          fields={[{ name: 'username', label: 'Username', required: true, autoComplete: 'username' },
+            { name: 'password', label: 'Password', type: 'password', required: true, autoComplete: 'current-password' }]}
+          onSubmit={async (v) => {
+            try { const r = await api.post('/auth/login', v); session.token = r.token; onLogin(r.user); }
+            catch (e) { setError(e.message); }
+          }} />
+        {error && <p className="error">{error}</p>}
+      </div>
+    </div>
+  );
+}
+
+function Shell({ user, toast }) {
+  const shops = useData('/shops');
+  const pages = PAGES.filter((p) => canOpen(p, user.role))
+    .map((p) => (user.role === 'admin' && p.adminLabel ? { ...p, label: p.adminLabel } : p));
+  return (
+    <App.Provider value={{ user, toast, shops: shops.data || [], reloadShops: shops.reload }}>
+      <Layout user={user} pages={pages}>
+        <Routes>
+          {pages.map((p) => <Route key={p.path} path={p.path} element={p.el} />)}
+          {canOpen(PAGES[1], user.role) && <Route path="/bills/:id" element={<Bill />} />}
+          {canOpen(PAGES[1], user.role) && <Route path="/returns/:id" element={<CreditNote />} />}
+          <Route path="/settings" element={<SettingsPage />} />
+          <Route path="/help" element={<Help />} />
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Routes>
+      </Layout>
+    </App.Provider>
+  );
+}
+
+function Root() {
+  const [user, setUser] = useState(undefined);
+  const [message, setMessage] = useState(null);
+  const toast = useCallback((text, bad) => setMessage({ text, bad, id: Date.now() }), []);
+  useEffect(() => {
+    if (!session.token) return setUser(null);
+    api.get('/auth/me').then(setUser, () => setUser(null));
+  }, []);
+  useEffect(() => {
+    if (!message) return undefined;
+    const t = setTimeout(() => setMessage(null), message.bad ? 9000 : 3500);
+    return () => clearTimeout(t);
+  }, [message]);
+  if (user === undefined) return null;
+  return (
+    <BrowserRouter>
+      {user ? <Shell user={user} toast={toast} /> : <App.Provider value={{ toast }}><Login onLogin={setUser} /></App.Provider>}
+      {message && <div className={`toast ${message.bad ? 'bad' : ''}`} role="status" onClick={() => setMessage(null)}>{message.text}</div>}
+    </BrowserRouter>
+  );
+}
+
+createRoot(document.getElementById('root')).render(<StrictMode><Root /></StrictMode>);

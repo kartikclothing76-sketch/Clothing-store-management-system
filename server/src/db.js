@@ -1,0 +1,42 @@
+require('dotenv').config({ quiet: true });
+const fs = require('fs');
+const path = require('path');
+const { Pool, types } = require('pg');
+
+types.setTypeParser(1700, Number); // numeric
+types.setTypeParser(20, Number);   // bigint
+types.setTypeParser(1082, (v) => v); // date stays "YYYY-MM-DD"
+
+const pool = new Pool({
+  connectionString: process.env.DATABASE_URL,
+  options: '-c timezone=Asia/Kolkata',
+});
+
+const q = async (sql, params, client = pool) => (await client.query(sql, params)).rows;
+const one = async (sql, params, client = pool) => (await q(sql, params, client))[0];
+
+async function tx(fn) {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const result = await fn(client);
+    await client.query('COMMIT');
+    return result;
+  } catch (e) {
+    await client.query('ROLLBACK');
+    throw e;
+  } finally {
+    client.release();
+  }
+}
+
+async function migrate() {
+  await pool.query(fs.readFileSync(path.join(__dirname, 'schema.sql'), 'utf8'));
+  // Products created before barcodes existed get an in-store code.
+  const { ean13 } = require('./barcode');
+  for (const p of await q("SELECT id FROM products WHERE barcode=''")) {
+    await q('UPDATE products SET barcode=$1 WHERE id=$2', [ean13(p.id), p.id]);
+  }
+}
+
+module.exports = { pool, q, one, tx, migrate };

@@ -1,0 +1,11 @@
+{
+  "name": "clothing-store",
+  "private": true,
+  "scripts": {
+    "install:all": "npm ci --prefix server && npm ci --prefix client",
+    "build": "npm run build --prefix client",
+    "setup": "npm run setup --prefix server",
+    "demo": "npm run demo --prefix server",
+    "start": "npm start --prefix server"
+  }
+}

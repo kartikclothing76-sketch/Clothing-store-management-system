@@ -1,0 +1,78 @@
+import { useState } from 'react';
+import { api } from '../api';
+import { CameraScanner, Labels } from '../barcode';
+import { PageHead, Form, Modal, Table, isBoss, rupees, useAction, useApp, useData } from '../ui';
+
+export default function Catalog() {
+  const { user, toast } = useApp();
+  const categories = useData('/categories');
+  const products = useData('/products');
+  const [modal, setModal] = useState(null);
+  const [code, setCode] = useState('');
+  const [run] = useAction();
+  const boss = isBoss(user);
+  const canCategory = boss || user.role === 'shopkeeper';
+  const canProduct = boss || user.role === 'main_storage';
+  const done = (message) => { setModal(null); categories.reload(); products.reload(); toast(message); };
+  const remove = (url, name) => window.confirm(`Remove ${name}?`) && run(async () => { await api.del(url); done('Removed'); });
+
+  return (
+    <>
+      <PageHead title="Categories & products" />
+      <section>
+        <div className="bar"><h2>Categories</h2>{canCategory && <button onClick={() => setModal({ type: 'category' })}>Add category</button>}</div>
+        <Table rows={categories.data} error={categories.error} columns={[
+          ['Name', 'name'], ['HSN code', 'hsn'],
+          ['', (c) => canCategory && <button className="ghost" onClick={() => remove(`/categories/${c.id}`, `${c.name} and its products`)}>Remove</button>],
+        ]} />
+      </section>
+      <section>
+        <div className="bar"><h2>Products</h2><button className="ghost" disabled={!products.data?.length} onClick={() => setModal({ type: 'labels', products: products.data })}>Print all labels</button>
+          {canProduct && <button onClick={() => { setCode(''); setModal({ type: 'product' }); }}>Add product</button>}</div>
+        <Table rows={products.data} error={products.error} columns={[
+          ['Category', 'category'], ['Name', 'name'], ['Size', 'size'], ['Price (incl. GST)', (p) => rupees(p.price)],
+          ['Barcode', (p) => <code>{p.barcode}</code>],
+          ['', (p) => (
+            <div className="actions">
+              <button className="ghost" onClick={() => setModal({ type: 'labels', products: [p] })}>Label</button>
+              {canProduct && <button className="ghost" onClick={() => setModal({ type: 'barcode', product: p })}>Edit barcode</button>}
+              {boss && <button className="ghost" onClick={() => setModal({ type: 'price', product: p })}>Change price</button>}
+              {boss && <button className="ghost" onClick={() => remove(`/products/${p.id}`, `${p.name} ${p.size}`)}>Remove</button>}
+            </div>
+          )],
+        ]} />
+      </section>
+      {modal?.type === 'category' && (
+        <Modal title="Add category" onClose={() => setModal(null)}>
+          <Form fields={[{ name: 'name', label: 'Category name', required: true }, { name: 'hsn', label: 'HSN code (printed on bills)' }]}
+            onSubmit={async (v) => { await api.post('/categories', v); done('Category added'); }} />
+        </Modal>
+      )}
+      {modal?.type === 'product' && (
+        <Modal title="Add product" onClose={() => setModal(null)}>
+          <button type="button" className="ghost" onClick={() => setCode((c) => (c === 'camera' ? '' : 'camera'))}>Scan the maker’s barcode with camera</button>
+          {code === 'camera' && <CameraScanner onCode={setCode} onClose={() => setCode('')} />}
+          <Form key={code === 'camera' ? '' : code} initial={{ barcode: code === 'camera' ? '' : code, ...modal.values }} fields={[
+            { name: 'category_id', label: 'Category', required: true, options: (categories.data || []).map((c) => [c.id, c.name]) },
+            { name: 'name', label: 'Product name', required: true }, { name: 'size', label: 'Size' },
+            { name: 'price', label: 'Selling price incl. GST (₹)', type: 'number', min: 1, step: '0.01', required: true },
+            { name: 'barcode', label: 'Barcode (scan it, or leave blank to create one)', maxLength: 32 },
+          ]} onSubmit={async (v) => { await api.post('/products', v); done('Product added'); }} />
+        </Modal>
+      )}
+      {modal?.type === 'labels' && <Labels products={modal.products} onClose={() => setModal(null)} />}
+      {modal?.type === 'barcode' && (
+        <Modal title={`Barcode of ${modal.product.name} ${modal.product.size}`} onClose={() => setModal(null)}>
+          <Form initial={modal.product} fields={[{ name: 'barcode', label: 'Scan or type (blank creates an in-store code)', maxLength: 32, autoFocus: true }]}
+            onSubmit={async (v) => { await api.put(`/products/${modal.product.id}/barcode`, v); done('Barcode saved'); }} />
+        </Modal>
+      )}
+      {modal?.type === 'price' && (
+        <Modal title={`Price of ${modal.product.name} ${modal.product.size}`} onClose={() => setModal(null)}>
+          <Form initial={modal.product} fields={[{ name: 'price', label: 'Price incl. GST (₹)', type: 'number', min: 1, step: '0.01', required: true }]}
+            onSubmit={async (v) => { await api.put(`/products/${modal.product.id}`, v); done('Price updated'); }} />
+        </Modal>
+      )}
+    </>
+  );
+}
