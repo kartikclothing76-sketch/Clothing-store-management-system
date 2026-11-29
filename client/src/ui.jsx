@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import { Fragment, createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { NavLink } from 'react-router-dom';
 import { BarChart3, Boxes, ClipboardList, FilePlus2, Headset, Package, ReceiptText, ScrollText, Settings, Store, UserCog, Users, Wallet } from 'lucide-react';
 import rail from './assets/rail.jpg';
@@ -90,21 +90,50 @@ export function Modal({ title, onClose, children }) {
   );
 }
 
-export const PIN_FIELD = { type: 'password', inputMode: 'numeric', pattern: '[0-9]{6}', maxLength: 6, required: true, autoComplete: 'off', title: '6 digits' };
+// inputMode "none" keeps the phone's own keyboard closed; the number pad on screen is used instead.
+export const PIN_FIELD = { pin: true, type: 'password', inputMode: 'none', pattern: '[0-9]{6}', maxLength: 6, required: true, autoComplete: 'off', title: '6 digits' };
+const digits = (text) => text.replace(/\D/g, '').slice(0, 6);
+
+function NumPad({ value, onChange }) {
+  const key = (label, next, name) => (
+    // Keeping focus where it is stops the page jumping between taps.
+    <button type="button" key={label} aria-label={name} onMouseDown={(e) => e.preventDefault()} onClick={() => onChange(next)}>{label}</button>
+  );
+  const digit = (d) => key(d, digits(value + d));
+  return (
+    <div className="numpad" role="group" aria-label="Number pad">
+      {['1', '2', '3', '4', '5', '6', '7', '8', '9'].map(digit)}
+      {key('Clear', '', 'Clear')}
+      {digit('0')}
+      {key('⌫', value.slice(0, -1), 'Delete last digit')}
+    </div>
+  );
+}
 
 /** fields: [{name, label, type, options:[[value,label]], required, ...inputProps}] */
 export function Form({ fields, initial = {}, submit = 'Save', onSubmit }) {
   const [values, setValues] = useState(() => Object.fromEntries(fields.map((f) => [f.name, initial[f.name] ?? f.default ?? ''])));
   const [run, busy] = useAction();
   const set = (name) => (e) => setValues((v) => ({ ...v, [name]: e.target.value }));
+  // One number pad at a time, under the PIN box being filled.
+  const pins = fields.filter((f) => f.pin).map((f) => f.name);
+  const [active, setActive] = useState(pins[0]);
+  const setPin = (name, value) => {
+    setValues((v) => ({ ...v, [name]: value }));
+    const next = pins[pins.indexOf(name) + 1];
+    if (value.length === 6 && next && !values[next]) setActive(next);
+  };
   return (
     <form className="form" onSubmit={(e) => { e.preventDefault(); run(() => onSubmit(values)); }}>
-      {fields.filter((f) => !f.show || f.show(values)).map(({ name, label, options, show, default: _d, ...props }) => (
-        <label key={name}>{label}
-          {options
-            ? <select value={values[name]} onChange={set(name)} {...props}><option value="">Select…</option>{options.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
-            : <input value={values[name]} onChange={set(name)} {...props} />}
-        </label>
+      {fields.filter((f) => !f.show || f.show(values)).map(({ name, label, options, show, default: _d, pin, ...props }) => (
+        <Fragment key={name}>
+          <label>{label}
+            {options
+              ? <select value={values[name]} onChange={set(name)} {...props}><option value="">Select…</option>{options.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
+              : <input value={values[name]} onChange={pin ? (e) => setPin(name, digits(e.target.value)) : set(name)} onFocus={pin ? () => setActive(name) : undefined} {...props} />}
+          </label>
+          {pin && active === name && <NumPad value={values[name]} onChange={(value) => setPin(name, value)} />}
+        </Fragment>
       ))}
       <button disabled={busy}>{submit}</button>
     </form>
