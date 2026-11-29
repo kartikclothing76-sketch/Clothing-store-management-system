@@ -143,7 +143,7 @@ export function Form({ fields, initial = {}, submit = 'Save', onSubmit }) {
 export function Logo() {
   return (
     <div className="logo">
-      <svg viewBox="0 0 64 40" aria-hidden="true"><path d="M32 17c0-5 7-4.5 7-10a6.5 6.5 0 0 0-13 0M32 17 4 33c-2 1.500-1 4 2 4h52c3 0 4-2.500 2-4Z" /></svg>
+      <img src="/fr-icon-192.png" alt="" width="64" height="64" />
       <strong>FashionStore</strong>
       <small>Manage • Track • Grow</small>
     </div>
