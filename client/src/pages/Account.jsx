@@ -51,7 +51,7 @@ export function Help() {
   const boss = isBoss(user);
   const is = (...roles) => boss || roles.includes(user.role);
   const topics = [
-    boss && ['Set up a new shop', 'Open Users & shops → Shops → Add shop, then add its shop keeper and storage manager under Users.'],
+    user.role === 'admin' && ['Set up a new shop', 'Open Users & shops → Shops → Add shop, then add its shop keeper and storage manager under Users.'],
     is('shopkeeper') && ['Make a bill', 'Open New bill, add items, enter discount and payment mode, then Generate bill. Print it or save it as PDF.'],
     is('shopkeeper') && ['Fix a wrong bill', 'Open the bill. On the same day use Cancel bill; later use Return items, which creates a credit note.'],
     is('shopkeeper') && ['Scan barcodes', 'On New bill, scan with a USB or Bluetooth scanner, or press Camera. Print labels under Categories & products.'],

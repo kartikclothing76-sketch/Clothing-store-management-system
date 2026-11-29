@@ -206,3 +206,12 @@ ALTER TABLE employees ADD COLUMN IF NOT EXISTS pf BOOLEAN NOT NULL DEFAULT FALSE
 ALTER TABLE employees ADD COLUMN IF NOT EXISTS eps BOOLEAN NOT NULL DEFAULT TRUE;
 ALTER TABLE employees ADD COLUMN IF NOT EXISTS esi BOOLEAN NOT NULL DEFAULT FALSE;
 ALTER TABLE leaves ADD COLUMN IF NOT EXISTS half_day BOOLEAN NOT NULL DEFAULT FALSE;
+
+-- Indexes for the lists and reports that grow with use.
+CREATE INDEX IF NOT EXISTS bills_date ON bills (created_at);
+CREATE INDEX IF NOT EXISTS bill_items_bill ON bill_items (bill_id);
+CREATE INDEX IF NOT EXISTS returns_bill ON returns (bill_id);
+CREATE INDEX IF NOT EXISTS returns_shop_date ON returns (shop_id, created_at);
+CREATE INDEX IF NOT EXISTS return_items_return ON return_items (return_id);
+CREATE INDEX IF NOT EXISTS return_items_item ON return_items (bill_item_id);
+CREATE INDEX IF NOT EXISTS movements_date ON movements (created_at);

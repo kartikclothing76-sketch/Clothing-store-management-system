@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { api, qs } from '../api';
-import { PageHead, Form, Modal, ShopPicker, Table, dateTime, isBoss, useApp, useData, useShop } from '../ui';
+import { PageHead, Form, Modal, DangerModal, ShopPicker, Table, dateTime, isBoss, useApp, useData, useShop } from '../ui';
 
 const PLACES = { main: 'Main storage', storage: 'Shop storage', shop: 'Shop floor' };
 
@@ -26,6 +26,7 @@ function Place({ place, shop }) {
   const stock = useData(`/stock${query}`);
   const history = useData(`/stock/history${query}`);
   const [action, setAction] = useState(null);
+  const [clearing, setClearing] = useState(false);
   const [search, setSearch] = useState('');
   const boss = isBoss(user);
 
@@ -97,12 +98,21 @@ function Place({ place, shop }) {
         ]} />
       </section>
       <section>
-        <h2>Recent movements</h2>
+        <div className="bar">
+          <h2>Recent movements</h2>
+          {user.role === 'admin' && <button className="ghost danger" onClick={() => setClearing(true)}>Clear all movements</button>}
+        </div>
         <Table rows={history.data} error={history.error} columns={[
           ['Date', (m) => dateTime(m.created_at)], ['Item', (m) => `${m.name} ${m.size}`], ['Type', 'kind'],
           ['Change', (m) => (m.change > 0 ? `+${m.change}` : m.change)], ['By', 'user_name'], ['Note', 'note'],
         ]} />
       </section>
+      {clearing && (
+        <DangerModal title="Clear all stock movements" action="Yes, clear all movements" onClose={() => setClearing(false)}
+          onConfirm={async () => { const r = await api.post('/admin/clear-movements', { confirm: 'DELETE' }); setClearing(false); history.reload(); toast(`${r.deleted} movements cleared`); }}>
+          <p>This permanently deletes the movement history of <b>all shops and all storage places</b>. Stock quantities do not change. It cannot be undone.</p>
+        </DangerModal>
+      )}
       {form && (
         <Modal title={`${form.title}: ${action.product.name} ${action.product.size}`} onClose={() => setAction(null)}>
           <Form fields={form.fields} onSubmit={async (v) => { await form.save(v); done(action.type === 'request' ? 'Request sent' : 'Stock updated'); }} />

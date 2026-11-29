@@ -10,7 +10,12 @@ types.setTypeParser(1082, (v) => v); // date stays "YYYY-MM-DD"
 const pool = new Pool({
   connectionString: process.env.DATABASE_URL,
   options: '-c timezone=Asia/Kolkata',
+  // Opening a connection to a hosted database is slow, so keep idle ones for a while.
+  idleTimeoutMillis: 4 * 60 * 1000,
+  keepAlive: true,
 });
+// Hosted databases close idle connections when they sleep. Without this handler that would stop the server.
+pool.on('error', (e) => console.error('Idle database connection closed:', e.message));
 
 const q = async (sql, params, client = pool) => (await client.query(sql, params)).rows;
 const one = async (sql, params, client = pool) => (await q(sql, params, client))[0];

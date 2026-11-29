@@ -40,30 +40,34 @@ router.get('/dashboard', async (req, res) => {
   const shop = u.shop_id || null;
   const result = { period, ...w };
 
-  if (sees(u).sales) {
+  // The queries do not depend on each other, so run them together: each is a round trip to the database.
+  const salesFigures = async () => {
+    if (!sees(u).sales) return undefined;
     const totals = (from, to) => one(
       `SELECT COALESCE(SUM(total),0) AS sales, COALESCE(SUM(is_bill),0)::int AS orders,
          COUNT(DISTINCT NULLIF(customer_phone,''))::int AS customers
        FROM sales_entries WHERE created_at >= $1::date AND created_at < $2::date + 1 AND ($3::int IS NULL OR shop_id=$3)`, [from, to, shop]);
     const step = period === 'year' ? 'month' : 'day';
-    result.sales = {
-      current: await totals(w.from, w.to),
-      previous: await totals(w.prevFrom, w.prevTo),
-      series: await q(
+    const [current, previous, series, best] = await Promise.all([
+      totals(w.from, w.to),
+      totals(w.prevFrom, w.prevTo),
+      q(
         `SELECT d::date AS date, COALESCE(SUM(b.total),0) AS sales, COALESCE(SUM(b.is_bill),0)::int AS orders,
            COUNT(DISTINCT NULLIF(b.customer_phone,''))::int AS customers
          FROM generate_series($1::date, $2::date, ('1 ' || $3)::interval) d
          LEFT JOIN sales_entries b ON date_trunc($3, b.created_at)=date_trunc($3, d) AND ($4::int IS NULL OR b.shop_id=$4)
          GROUP BY d ORDER BY d`, [w.from, w.to, step, shop]),
-      best: await q(
+      q(
         `SELECT product_id AS id, name, category, SUM(qty)::int AS sold FROM sales_lines
          WHERE created_at >= $1::date AND created_at < $2::date + 1 AND ($3::int IS NULL OR shop_id=$3)
          GROUP BY product_id, name, category HAVING SUM(qty) > 0 ORDER BY sold DESC, name LIMIT 5`, [w.from, w.to, shop]),
-    };
-  }
+    ]);
+    return { current, previous, series, best };
+  };
+
 
   const visible = places(u, 's.location', 's.shop_id');
-  const status = await one(
+  const statusQuery = one(
     `SELECT COALESCE(SUM(s.qty),0)::int AS pieces,
        COUNT(*) FILTER (WHERE s.qty >= 10)::int AS available,
        COUNT(*) FILTER (WHERE s.qty BETWEEN 1 AND 9)::int AS low,
@@ -73,33 +77,36 @@ router.get('/dashboard', async (req, res) => {
   // Net daily change in the visible places, used to draw the stock trend.
   const into = places(u, 'm.to_location', 'm.to_shop');
   const outOf = places(u, 'm.from_location', 'm.from_shop');
-  const changes = await q(
+  const changesQuery = q(
     `SELECT m.created_at::date AS date, SUM(
         (CASE WHEN m.to_location IS NOT NULL AND ${into} THEN m.qty ELSE 0 END) -
         (CASE WHEN m.from_location IS NOT NULL AND ${outOf} THEN m.qty ELSE 0 END))::int AS net
      FROM movements m WHERE m.created_at >= $1::date GROUP BY 1`, [w.from]);
+  const pendingQuery = u.role === 'main_storage' ? { n: 0 } : one(
+    `SELECT COUNT(*)::int AS n FROM requests WHERE status='pending' AND ($1::int IS NULL OR shop_id=$1)`, [shop]);
+  const [sales, status, changes, pending] = await Promise.all([salesFigures(), statusQuery, changesQuery, pendingQuery]);
+  if (sales) result.sales = sales;
   const net = Object.fromEntries(changes.map((c) => [c.date, c.net]));
   let level = status.pieces;
   const trend = [];
   for (let d = w.to; d >= w.from; d = addDays(d, -1)) { trend.unshift(level); level -= net[d] || 0; }
   result.stock = { ...status, trend, openingPieces: level };
 
-  result.pendingRequests = u.role === 'main_storage' ? 0 : (await one(
-    `SELECT COUNT(*)::int AS n FROM requests WHERE status='pending' AND ($1::int IS NULL OR shop_id=$1)`, [shop])).n;
+  result.pendingRequests = pending.n;
   res.json(result);
 });
 
 router.get('/activity', async (req, res) => {
   const u = req.user;
   const shop = u.shop_id || null;
-  const parts = [];
+  const queries = [];
   if (sees(u).sales) {
-    parts.push(...await q(`SELECT 'bill' AS type, CASE WHEN status='cancelled' THEN 'Cancelled bill ' ELSE 'New bill ' END || bill_no AS title, total AS amount, shop_name AS detail, created_at AS at
+    queries.push(q(`SELECT 'bill' AS type, CASE WHEN status='cancelled' THEN 'Cancelled bill ' ELSE 'New bill ' END || bill_no AS title, total AS amount, shop_name AS detail, created_at AS at
       FROM bills WHERE ($1::int IS NULL OR shop_id=$1) ORDER BY id DESC LIMIT 8`, [shop]));
   }
   const into = places(u, 'm.to_location', 'm.to_shop');
   const outOf = places(u, 'm.from_location', 'm.from_shop');
-  parts.push(...await q(
+  queries.push(q(
     `SELECT 'stock' AS type,
        CASE m.kind WHEN 'receive' THEN 'Stock received' WHEN 'transfer' THEN 'Stock sent' WHEN 'return' THEN 'Item returned'
          WHEN 'cancel' THEN 'Bill cancelled' ELSE 'Stock corrected' END AS title,
@@ -108,7 +115,7 @@ router.get('/activity', async (req, res) => {
      WHERE m.kind<>'sale' AND ((m.to_location IS NOT NULL AND ${into}) OR (m.from_location IS NOT NULL AND ${outOf}))
      ORDER BY m.id DESC LIMIT 8`));
   if (u.role !== 'main_storage') {
-    parts.push(...await q(
+    queries.push(q(
       `SELECT 'request' AS type,
          CASE r.status WHEN 'pending' THEN 'Stock requested' WHEN 'sent' THEN 'Stock request sent' ELSE 'Stock request rejected' END AS title,
          p.name || ' ' || p.size || ' x ' || r.qty AS detail, COALESCE(r.closed_at, r.created_at) AS at
@@ -116,13 +123,14 @@ router.get('/activity', async (req, res) => {
        ORDER BY at DESC LIMIT 8`, [shop]));
   }
   if (sees(u).staff) {
-    parts.push(...await q(
+    queries.push(q(
       `SELECT 'staff' AS type, 'Leave recorded' AS title, e.name AS detail, l.created_at AS at
        FROM leaves l JOIN employees e ON e.id=l.employee_id WHERE ($1::int IS NULL OR e.shop_id=$1) ORDER BY l.id DESC LIMIT 5`, [shop]));
-    parts.push(...await q(
+    queries.push(q(
       `SELECT 'staff' AS type, 'Salary paid' AS title, e.name || ' (' || s.month || ')' AS detail, s.paid_at AS at
        FROM salary_payments s JOIN employees e ON e.id=s.employee_id WHERE ($1::int IS NULL OR e.shop_id=$1) ORDER BY s.paid_at DESC LIMIT 5`, [shop]));
   }
+  const parts = (await Promise.all(queries)).flat();
   res.json(parts.sort((a, b) => b.at - a.at).slice(0, 20).map((a, id) => ({ id, ...a })));
 });
 

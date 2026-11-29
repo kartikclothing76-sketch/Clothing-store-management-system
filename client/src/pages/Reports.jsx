@@ -1,15 +1,17 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api, qs } from '../api';
-import { PageHead, ShopPicker, Table, dateTime, rupees, today, useAction, useData, useShop } from '../ui';
+import { PageHead, DangerModal, ShopPicker, Table, dateTime, rupees, today, useAction, useApp, useData, useShop } from '../ui';
 
 export default function Reports() {
   const [shop, setShop] = useShop();
+  const { user, toast } = useApp();
+  const [clearing, setClearing] = useState(false);
   const [period, setPeriod] = useState('day');
   const [on, setOn] = useState(today());
   const [run] = useAction();
   const url = `/reports/sales${qs({ period, date: on, shop_id: shop })}`;
-  const { data, error } = useData(on ? url : null);
+  const { data, error, reload } = useData(on ? url : null);
   const max = Math.max(1, ...(data?.timeline || []).map((t) => t.total));
   return (
     <>
@@ -25,7 +27,16 @@ export default function Reports() {
         <label>Containing date<input type="date" value={on} onChange={(e) => setOn(e.target.value)} /></label>
         <button onClick={() => window.print()}>Print</button>
         <button onClick={() => run(() => api.download(`${url}&format=xlsx`))}>Export to Excel</button>
+        {user.role === 'admin' && <button className="ghost danger" onClick={() => setClearing(true)}>Delete all sales data</button>}
       </div>
+      {clearing && (
+        <DangerModal title="Delete all sales data" action="Yes, delete every bill" onClose={() => setClearing(false)}
+          onConfirm={async () => { const r = await api.post('/admin/clear-sales', { confirm: 'DELETE' }); setClearing(false); reload(); toast(`${r.deleted} bills deleted`); }}>
+          <p>This permanently deletes <b>every bill and credit note of every shop</b>, for all dates, whatever is selected above. Stock quantities do not change. It cannot be undone.</p>
+          <p className="error">GST law normally requires you to keep sales records for several years. Download a copy first.</p>
+          <p><button type="button" className="ghost" onClick={() => run(() => api.download('/admin/sales-backup'))}>Download backup (Excel)</button></p>
+        </DangerModal>
+      )}
       {error && <p className="error">{error}</p>}
       {data && (
         <>

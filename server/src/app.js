@@ -6,6 +6,7 @@ const { HttpError } = require('./util');
 
 const app = express();
 app.disable('x-powered-by');
+app.use(require('compression')());
 if (process.env.TRUST_PROXY) app.set('trust proxy', Number(process.env.TRUST_PROXY));
 app.use((req, res, next) => {
   res.set({ 'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'DENY', 'Referrer-Policy': 'same-origin' });

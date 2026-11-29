@@ -1,4 +1,7 @@
 {
+  "headers": [
+    { "source": "/assets/(.*)", "headers": [{ "key": "Cache-Control", "value": "public, max-age=31536000, immutable" }] }
+  ],
   "rewrites": [
     { "source": "/api/:path*", "destination": "https://clothing-store-management-system-w3av.onrender.com/api/:path*" },
     { "source": "/(.*)", "destination": "/index.html" }

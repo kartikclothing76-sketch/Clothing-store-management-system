@@ -71,7 +71,7 @@ test('shops and users; owner cannot see admins or logs', async () => {
   assert.ok(!seen.some((u) => u.role === 'admin'));
   const adminId = (await call('admin', 'GET', '/users')).find((u) => u.role === 'admin').id;
   await call('owner', 'DELETE', `/users/${adminId}`, null, 404);
-  await call('owner', 'POST', '/users', { name: 'x', username: 'xyz', role: 'admin', password: 'Passw0rd!' }, 400);
+  await call('owner', 'POST', '/users', { name: 'x', username: 'xyz', role: 'admin', password: 'Passw0rd!' }, 403);
   await call('owner', 'GET', '/logs', null, 404);
   assert.ok((await call('admin', 'GET', '/logs')).length > 0);
   await call('keeper', 'GET', '/users', null, 403);
@@ -305,6 +305,44 @@ test('PF, ESI and half-day leave through the API', async () => {
   assert.equal((await call('keeper', 'GET', '/employees')).find((e) => e.id === emp.id).pf, true); // not silently cleared
   await call('keeper', 'POST', `/salary/${emp.id}/pay`, { month: '2026-10' });
   assert.equal((await call('keeper', 'GET', `/salary/${emp.id}?month=2026-10`)).net, 17168.42);
+});
+
+test('owner cannot add shops or users, and edits only password and email', async () => {
+  await call('owner', 'POST', '/shops', { name: 'New' }, 403);
+  await call('owner', 'POST', '/users', { name: 'n', username: 'newone', role: 'owner', password: 'Passw0rd!' }, 403);
+  const u = (await call('owner', 'GET', '/users')).find((x) => x.username === 'central');
+  for (const change of [{ name: 'Other' }, { username: 'other' }, { role: 'owner' }, { shop_id: ids.shop }]) {
+    await call('owner', 'PUT', `/users/${u.id}`, change, 403);
+  }
+  await call('owner', 'DELETE', `/users/${u.id}`, null, 404);
+  await call('owner', 'PUT', `/users/${u.id}`, { email: 'new@example.com' });
+  await call('central', 'GET', '/auth/me'); // email change keeps the session
+  await call('owner', 'PUT', `/users/${u.id}`, { password: 'Changed123' });
+  await call('central', 'GET', '/auth/me', null, 401);
+  await login('central', 'Changed123');
+  const after = (await call('admin', 'GET', '/users')).find((x) => x.id === u.id);
+  assert.deepEqual([after.name, after.role, after.email], [u.name, u.role, 'new@example.com']);
+});
+
+test('only an admin can delete all sales or all movements, and stock stays', async () => {
+  const stock = await qty('shop');
+  for (const url of ['/admin/clear-sales', '/admin/clear-movements']) {
+    await call('owner', 'POST', url, { confirm: 'DELETE' }, 404);
+    await call('keeper', 'POST', url, { confirm: 'DELETE' }, 404);
+    await call('admin', 'POST', url, {}, 400);
+  }
+  await call('owner', 'GET', '/admin/sales-backup', null, 404);
+  assert.ok((await call('admin', 'GET', '/admin/sales-backup')).length > 1000);
+  const last = (await call('keeper', 'GET', '/bills'))[0].bill_no;
+  assert.ok((await call('admin', 'POST', '/admin/clear-sales', { confirm: 'DELETE' })).deleted > 0);
+  assert.equal((await call('keeper', 'GET', '/bills')).length, 0);
+  assert.equal((await call('keeper', 'GET', '/reports/sales?period=year')).summary.total, 0);
+  assert.ok((await call('admin', 'POST', '/admin/clear-movements', { confirm: 'DELETE' })).deleted > 0);
+  assert.equal((await call('admin', 'GET', '/stock/history?location=main')).length, 0);
+  assert.equal(await qty('shop'), stock);
+  const next = (await call('keeper', 'POST', '/bills', { payment_mode: 'Cash', items: [{ product_id: ids.shirt, qty: 1 }] })).id;
+  const number = (await call('keeper', 'GET', `/bills/${next}`)).bill_no;
+  assert.ok(number > last, `${number} should follow ${last}`); // numbers are never reused
 });
 
 test('removing a shop needs empty stock and disables its users', async () => {

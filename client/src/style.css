@@ -184,7 +184,13 @@ dl { display:grid; grid-template-columns:1fr auto; gap:7px 20px; } dd { margin:0
   .popup { position:fixed; top:64px; left:14px; right:14px; width:auto; }
   .account svg { display:none; }
   .grid, .grid.nosales, .login { grid-template-columns:minmax(0,1fr); }
-  .login .art { display:none; }
+  /* Phones: the clothing photo sits faintly behind the sign-in form. */
+  .login { position:relative; overflow:hidden; }
+  .login .art { display:block; position:absolute; inset:0; opacity:.22; background:none; }
+  .login .art img { object-position:72% center; }
+  .login .art p { display:none; }
+  .login .box { position:relative; z-index:1; }
+  .login .box input { background:rgba(255,255,255,.88); }
   .hero { min-height:0; padding:8px 0; } .hero img { display:none; } .hero h1 strong { font-size:32px; }
   .pagehead img { display:none; } .pagehead { padding:16px; min-height:0; } .pagehead h1 { font-size:22px; } .chip { width:48px; height:48px; }
   .bar label { min-width:100%; }
@@ -223,3 +229,6 @@ code { font-size:13px; }
   body:has(.overlay) main > :not(.overlay) { display:none; }
   .overlay { position:static; background:none; padding:0; backdrop-filter:none; } .modal { width:100%; padding:0; box-shadow:none; }
 }
+
+button.delete { background:#c92a2a; margin-top:10px; width:100%; }
+.ghost.danger { color:#c92a2a; border-color:#ffc9c9; }

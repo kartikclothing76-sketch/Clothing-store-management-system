@@ -3,7 +3,7 @@ const express = require('express');
 const bcrypt = require('bcryptjs');
 const { q, one, tx } = require('../db');
 const { allow, adminOnly } = require('../auth');
-const { fail, text, int, log, isBoss, email } = require('../util');
+const { fail, text, int, log, isBoss, email, sendExcel } = require('../util');
 const mailer = require('../mailer');
 
 const router = express.Router();
@@ -19,7 +19,10 @@ const shopFields = (b) => {
   if (gstin && !/^\d{2}[A-Z0-9]{13}$/.test(gstin)) fail('GSTIN must be 15 characters, starting with the 2-digit state code');
   return [text(b.name, 'Shop name'), text(b.address, 'Address', { required: false, max: 300 }), text(b.phone, 'Phone', { required: false, max: 20 }), gstin];
 };
-router.post('/shops', allow(), async (req, res) => {
+// Only an admin may add shops and users.
+const adminAdds = (req, res, next) => (req.user.role === 'admin' ? next() : fail('Only an admin can do this', 403));
+
+router.post('/shops', adminAdds, async (req, res) => {
   const row = await one('INSERT INTO shops (name, address, phone, gstin) VALUES ($1,$2,$3,$4) RETURNING *', shopFields(req.body));
   await log(req, 'shop.add', row.name);
   res.status(201).json(row);
@@ -77,7 +80,7 @@ router.get('/users', allow(), async (req, res) => {
   res.json(await q(`SELECT u.id, u.name, u.username, u.email, u.role, u.shop_id, s.name AS shop_name FROM users u
     LEFT JOIN shops s ON s.id=u.shop_id WHERE u.active ${req.user.role === 'admin' ? '' : "AND u.role<>'admin'"} ORDER BY u.name`));
 });
-router.post('/users', allow(), async (req, res) => {
+router.post('/users', adminAdds, async (req, res) => {
   const f = await userFields(req);
   if (!f.password) fail('Password is required');
   const row = await one('INSERT INTO users (name, username, password_hash, role, shop_id, email) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id',
@@ -85,8 +88,25 @@ router.post('/users', allow(), async (req, res) => {
   await log(req, 'user.add', `${f.username} (${f.role})`);
   res.status(201).json(row);
 });
+// An owner may change only the password and email of a user.
+async function ownerEdit(req, res, u) {
+  const b = req.body;
+  const same = (key, current) => b[key] === undefined || String(b[key] ?? '') === String(current ?? '');
+  if (!same('name', u.name) || !same('username', u.username) || !same('role', u.role) || (b.shop_id && !same('shop_id', u.shop_id))) {
+    fail('You can change only the password and email', 403);
+  }
+  const password = String(b.password || '');
+  if (password && password.length < 8) fail('Password needs at least 8 characters');
+  const value = b.email === undefined ? u.email : email(b.email);
+  const hash = password ? await bcrypt.hash(password, 10) : u.password_hash;
+  const signOut = password && u.id !== req.user.id ? 1 : 0;
+  await q('UPDATE users SET password_hash=$1, email=$2, token_version=token_version+$3 WHERE id=$4', [hash, value, signOut, u.id]);
+  await log(req, 'user.edit', `${u.username} (password/email)`);
+  res.json({ ok: true });
+}
 router.put('/users/:id', allow(), async (req, res) => {
   const u = await target(req);
+  if (req.user.role !== 'admin') return ownerEdit(req, res, u);
   const f = await userFields(req);
   if (u.id === req.user.id && f.role !== u.role) fail('You cannot change your own role');
   const hash = f.password ? await bcrypt.hash(f.password, 10) : u.password_hash;
@@ -95,7 +115,7 @@ router.put('/users/:id', allow(), async (req, res) => {
   await log(req, 'user.edit', f.username);
   res.json({ ok: true });
 });
-router.delete('/users/:id', allow(), async (req, res) => {
+router.delete('/users/:id', adminOnly, async (req, res) => {
   const u = await target(req);
   if (u.id === req.user.id) fail('You cannot remove your own account');
   await q('UPDATE users SET active=FALSE, token_version=token_version+1 WHERE id=$1', [u.id]);
@@ -117,6 +137,50 @@ router.post('/email-test', allow(), async (req, res) => {
   try { await mailer.send({ to: req.user.email, subject: 'FashionStore test email', text: 'Email alerts are working.' }); }
   catch (e) { console.error('Test email failed:', e.message); fail('The email could not be sent. Check the server log and your email settings.', 502); }
   res.json({ ok: true });
+});
+
+// ---- Admin-only permanent clean-up ----
+// A full copy of the bills, to download before deleting them (GST records normally have to be kept).
+router.get('/admin/sales-backup', adminOnly, async (req, res) => {
+  const rows = await q(`
+    SELECT b.bill_no AS doc, 'Invoice' AS type, b.status, b.created_at, b.shop_name, b.shop_gstin, b.customer_name, b.customer_phone,
+      b.payment_mode, i.name, i.hsn, i.qty, i.price, i.gst_rate, i.taxable, i.cgst, i.sgst, i.igst, i.total
+    FROM bills b JOIN bill_items i ON i.bill_id=b.id
+    UNION ALL
+    SELECT r.credit_no, 'Credit note', b.bill_no, r.created_at, b.shop_name, b.shop_gstin, b.customer_name, b.customer_phone,
+      r.refund_mode, i.name, i.hsn, ri.qty, i.price, i.gst_rate, -ri.taxable, -ri.cgst, -ri.sgst, -ri.igst, -ri.total
+    FROM returns r JOIN bills b ON b.id=r.bill_id JOIN return_items ri ON ri.return_id=r.id JOIN bill_items i ON i.id=ri.bill_item_id
+    ORDER BY created_at, doc`);
+  await log(req, 'sales.backup', `${rows.length} lines`);
+  const columns = [['Document no', 'doc'], ['Type', 'type', 12], ['Status / against bill', 'status', 20], ['Date', 'date', 22], ['Shop', 'shop_name'], ['GSTIN', 'shop_gstin'],
+    ['Customer', 'customer_name'], ['Phone', 'customer_phone', 14], ['Payment', 'payment_mode', 10], ['Item', 'name'], ['HSN', 'hsn', 8], ['Qty', 'qty', 6],
+    ['MRP', 'price', 10], ['GST %', 'gst_rate', 7], ['Taxable', 'taxable', 12], ['CGST', 'cgst', 10], ['SGST', 'sgst', 10], ['IGST', 'igst', 10], ['Total', 'total', 12]];
+  await sendExcel(res, 'all-sales-backup.xlsx', columns,
+    rows.map((r) => ({ ...r, date: r.created_at.toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }) })));
+});
+// Deletes every bill and credit note. Stock is not changed, and bill numbers carry on so none is ever reused.
+router.post('/admin/clear-sales', adminOnly, async (req, res) => {
+  if (req.body.confirm !== 'DELETE') fail('Confirmation is required');
+  const deleted = await tx(async (c) => {
+    await c.query('LOCK TABLE bills, returns IN EXCLUSIVE MODE');
+    await c.query('DELETE FROM return_items');
+    await c.query('DELETE FROM returns');
+    await c.query('DELETE FROM bill_items');
+    const { rowCount } = await c.query('DELETE FROM bills');
+    await log(req, 'sales.clear', `${rowCount} bills deleted`, req.user.id, c);
+    return rowCount;
+  });
+  res.json({ deleted });
+});
+// Deletes the stock movement history. Stock quantities are not changed.
+router.post('/admin/clear-movements', adminOnly, async (req, res) => {
+  if (req.body.confirm !== 'DELETE') fail('Confirmation is required');
+  const deleted = await tx(async (c) => {
+    const { rowCount } = await c.query('DELETE FROM movements');
+    await log(req, 'movements.clear', `${rowCount} entries deleted`, req.user.id, c);
+    return rowCount;
+  });
+  res.json({ deleted });
 });
 
 router.get('/logs', adminOnly, async (req, res) => {

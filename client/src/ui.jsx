@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useState } from 'rea
 import { NavLink } from 'react-router-dom';
 import { BarChart3, Boxes, ClipboardList, FilePlus2, Headset, Package, ReceiptText, ScrollText, Settings, Store, UserCog, Users, Wallet } from 'lucide-react';
 import rail from './assets/rail.jpg';
-import { api } from './api';
+import { api, cache } from './api';
 
 export const App = createContext(null);
 export const useApp = () => useContext(App);
@@ -13,7 +13,7 @@ export const today = () => new Date().toLocaleDateString('en-CA', { timeZone: 'A
 export const isBoss = (u) => u.role === 'admin' || u.role === 'owner';
 export const ROLE_NAMES = { admin: 'Admin', owner: 'Owner', shopkeeper: 'Shop keeper', shop_storage: 'Shop storage manager', main_storage: 'Main storage manager' };
 
-/** Load data from the API; pass null to skip. */
+/** Load data from the API; pass null to skip. A page seen before shows at once while fresh data loads. */
 export function useData(url) {
   const [state, setState] = useState({ url: null, data: null, error: '' });
   const [tick, setTick] = useState(0);
@@ -21,13 +21,13 @@ export function useData(url) {
     let live = true;
     if (!url) return undefined;
     api.get(url).then(
-      (data) => live && setState({ url, data, error: '' }),
+      (data) => { cache.set(url, data); if (live) setState({ url, data, error: '' }); },
       (e) => live && setState({ url, data: null, error: e.message }));
     return () => { live = false; };
   }, [url, tick]);
   const reload = useCallback(() => setTick((t) => t + 1), []);
   const fresh = state.url === url;
-  return { data: fresh ? state.data : null, error: fresh ? state.error : '', reload };
+  return { data: fresh ? state.data : (url && cache.get(url)) || null, error: fresh ? state.error : '', reload };
 }
 
 /** Run an action and show its result or error. */
@@ -155,5 +155,16 @@ export function AdminTabs() {
       <NavLink to="/shops">Shops</NavLink>
       {user.role === 'admin' && <NavLink to="/logs">System logs</NavLink>}
     </div>
+  );
+}
+
+/** Confirm a permanent delete. */
+export function DangerModal({ title, children, action, onConfirm, onClose }) {
+  const [run, busy] = useAction();
+  return (
+    <Modal title={title} onClose={onClose}>
+      {children}
+      <button type="button" className="delete" disabled={busy} onClick={() => run(onConfirm)}>{action}</button>
+    </Modal>
   );
 }

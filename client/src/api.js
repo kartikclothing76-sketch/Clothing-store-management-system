@@ -3,7 +3,11 @@ export const session = {
   set token(v) { v ? localStorage.setItem('token', v) : localStorage.removeItem('token'); },
 };
 
+/** Last answer for each address, kept in memory only. Any change or sign-in/out empties it. */
+export const cache = new Map();
+
 async function request(method, url, body) {
+  if (method !== 'GET') cache.clear();
   const isForm = body instanceof FormData;
   const res = await fetch(`/api${url}`, {
     method,
@@ -13,6 +17,7 @@ async function request(method, url, body) {
     },
     body: body ? (isForm ? body : JSON.stringify(body)) : undefined,
   });
+  if (method !== 'GET') cache.clear();
   if (res.status === 401 && url !== '/auth/login') { session.token = null; window.location.assign('/'); }
   if (!res.ok) {
     const data = await res.json().catch(() => ({}));

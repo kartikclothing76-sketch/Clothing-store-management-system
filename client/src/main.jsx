@@ -1,4 +1,4 @@
-import { StrictMode, useCallback, useEffect, useState } from 'react';
+import { StrictMode, Suspense, lazy, useCallback, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { BarChart3, Boxes, ClipboardList, FilePlus2, Home, Package, ReceiptText, UserCog, Users as UsersIcon, Wallet } from 'lucide-react';
@@ -8,20 +8,25 @@ import { api, session } from './api';
 import { App, Form, Logo, useData } from './ui';
 import Layout from './Layout';
 import rail from './assets/rail.jpg';
-import Bills from './pages/Bills';
-import { Help, SettingsPage } from './pages/Account';
 import Dashboard from './pages/Dashboard';
-import Billing from './pages/Billing';
-import Bill from './pages/Bill';
-import CreditNote from './pages/CreditNote';
-import Reports from './pages/Reports';
-import Stock from './pages/Stock';
-import Requests from './pages/Requests';
-import Catalog from './pages/Catalog';
-import Employees from './pages/Employees';
-import Salary from './pages/Salary';
-import { Shops, Users, Logs } from './pages/Admin';
 import './style.css';
+
+// Each page is downloaded the first time it is opened.
+const Billing = lazy(() => import('./pages/Billing'));
+const Bill = lazy(() => import('./pages/Bill'));
+const Reports = lazy(() => import('./pages/Reports'));
+const Stock = lazy(() => import('./pages/Stock'));
+const Requests = lazy(() => import('./pages/Requests'));
+const Catalog = lazy(() => import('./pages/Catalog'));
+const Employees = lazy(() => import('./pages/Employees'));
+const Salary = lazy(() => import('./pages/Salary'));
+const Bills = lazy(() => import('./pages/Bills'));
+const CreditNote = lazy(() => import('./pages/CreditNote'));
+const Shops = lazy(() => import('./pages/Admin').then((m) => ({ default: m.Shops })));
+const Users = lazy(() => import('./pages/Admin').then((m) => ({ default: m.Users })));
+const Logs = lazy(() => import('./pages/Admin').then((m) => ({ default: m.Logs })));
+const Help = lazy(() => import('./pages/Account').then((m) => ({ default: m.Help })));
+const SettingsPage = lazy(() => import('./pages/Account').then((m) => ({ default: m.SettingsPage })));
 
 // Admin and owner see every page except where noted. The server enforces the same rules.
 const PAGES = [
@@ -72,6 +77,7 @@ function Shell({ user, toast }) {
   return (
     <App.Provider value={{ user, toast, shops: shops.data || [], reloadShops: shops.reload }}>
       <Layout user={user} pages={pages}>
+        <Suspense fallback={<p className="muted">Loading…</p>}>
         <Routes>
           {pages.map((p) => <Route key={p.path} path={p.path} element={p.el} />)}
           {canOpen(PAGES[1], user.role) && <Route path="/bills/:id" element={<Bill />} />}
@@ -80,6 +86,7 @@ function Shell({ user, toast }) {
           <Route path="/help" element={<Help />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
+        </Suspense>
       </Layout>
     </App.Provider>
   );
