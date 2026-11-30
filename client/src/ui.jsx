@@ -1,4 +1,4 @@
-import { Fragment, createContext, useCallback, useContext, useEffect, useState } from 'react';
+import { Fragment, createContext, useCallback, useContext, useEffect, useState, useLayoutEffect, useRef } from 'react';
 import { NavLink } from 'react-router-dom';
 import { BarChart3, Boxes, ClipboardList, FilePlus2, Headset, Package, ReceiptText, ScrollText, Settings, Store, UserCog, Users, Wallet } from 'lucide-react';
 import rail from './assets/rail.jpg';
@@ -63,19 +63,47 @@ export function useShop() {
   return [value, setShop, shops];
 }
 
+/** Never scroll sideways: a table that would not fit is shown as one card per row, labelled by its headings. */
+export function Fit({ children, className = '' }) {
+  const box = useRef(null);
+  const check = useCallback(() => {
+    const el = box.current;
+    const table = el?.querySelector('table');
+    if (!table) return;
+    el.classList.remove('stack', 'tight');
+    const heads = [...(table.tHead?.rows[0]?.cells || [])].map((th) => th.textContent);
+    for (const row of table.tBodies[0]?.rows || []) [...row.cells].forEach((cell, i) => { cell.dataset.label = heads[i] || ''; });
+    const over = () => table.scrollWidth > el.clientWidth + 1;
+    const narrow = el.clientWidth < heads.length * 70; // columns this thin cannot be read
+    if (!narrow && (over() || el.clientWidth < heads.length * 100)) el.classList.add('tight');
+    if (narrow || over()) { el.classList.remove('tight'); el.classList.add('stack'); }
+  }, []);
+  useLayoutEffect(check);
+  useEffect(() => {
+    let width = box.current.clientWidth;
+    const watch = new ResizeObserver(() => {
+      if (box.current && box.current.clientWidth !== width) { width = box.current.clientWidth; check(); }
+    });
+    watch.observe(box.current);
+    document.fonts?.ready.then(check);
+    return () => watch.disconnect();
+  }, [check]);
+  return <div ref={box} className={`fit ${className}`}>{children}</div>;
+}
+
 export function Table({ columns, rows, empty = 'Nothing to show yet.', error }) {
-  if (error) return <p className="error">{error}</p>;
+  if (error) return <p className="error">{error} <button type="button" className="ghost" onClick={() => window.location.reload()}>Try again</button></p>;
   if (!rows) return <p className="muted">Loading…</p>;
   if (!rows.length) return <p className="muted">{empty}</p>;
   return (
-    <div className="scroll">
+    <Fit>
       <table>
         <thead><tr>{columns.map(([h], i) => <th key={i}>{h}</th>)}</tr></thead>
         <tbody>
           {rows.map((r, i) => <tr key={r.id ?? r.product_id ?? r.employee_id ?? i}>{columns.map(([, f], j) => <td key={j}>{typeof f === 'function' ? f(r) : r[f]}</td>)}</tr>)}
         </tbody>
       </table>
-    </div>
+    </Fit>
   );
 }
 

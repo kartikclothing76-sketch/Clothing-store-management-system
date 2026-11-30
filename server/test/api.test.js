@@ -501,3 +501,27 @@ test('removing a shop needs empty stock and disables its users', async () => {
   await call('owner', 'DELETE', `/shops/${ids.other}`);
   await call('keeperb', 'GET', '/shops', null, 401);
 });
+
+test('kill switch: only the admin, with password and confirmation, empties everything but the admin', async () => {
+  await call('admin', 'POST', '/users', { name: 'Gone', username: 'goner', password: 'Passw0rd!', role: 'owner' });
+  await login('goner');
+  const before = await call('admin', 'POST', '/shops', { name: 'To be deleted' });
+  const body = { password: 'Passw0rd!', confirm: 'DELETE ALL' };
+  await call('goner', 'POST', '/admin/factory-reset', body, 404);
+  await call('admin', 'POST', '/admin/factory-reset', { password: 'Passw0rd!' }, 400);
+  await call('admin', 'POST', '/admin/factory-reset', { ...body, password: 'wrong' }, 400);
+  assert.ok((await q('SELECT count(*)::int AS n FROM bills'))[0].n > 0);
+  await q('CREATE TABLE IF NOT EXISTS not_ours (x int); INSERT INTO not_ours VALUES (1)');
+  await call('admin', 'POST', '/admin/factory-reset', body);
+
+  const tables = await q(`SELECT tablename FROM pg_tables WHERE schemaname=current_schema() AND tablename NOT IN ('users','not_ours')`);
+  for (const { tablename } of tables) assert.equal((await q(`SELECT count(*)::int AS n FROM ${tablename}`))[0].n, 0, tablename);
+  assert.deepEqual((await q('SELECT username, role FROM users')), [{ username: 'admin', role: 'admin' }]);
+  assert.equal((await q('SELECT x FROM not_ours')).length, 1);
+  await q('DROP TABLE not_ours');
+  await call('goner', 'GET', '/auth/me', undefined, 401);
+  await call('admin', 'GET', '/auth/me');
+  await login('admin');
+  const shop = await call('admin', 'POST', '/shops', { name: 'Fresh start' });
+  assert.ok(shop.id > before.id, 'shop numbers are not reused');
+});

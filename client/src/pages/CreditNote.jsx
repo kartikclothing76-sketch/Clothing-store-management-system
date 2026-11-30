@@ -1,5 +1,5 @@
 import { Link, useParams } from 'react-router-dom';
-import { dateTime, rupees, useData } from '../ui';
+import { Fit, dateTime, rupees, useData } from '../ui';
 
 export default function CreditNote() {
   const { id } = useParams();
@@ -27,7 +27,7 @@ export default function CreditNote() {
           {inter && <><span>Delivered to: {n.delivery_address}</span><span>Place of supply: {n.supply_state_name} ({n.supply_state})</span></>}
           <span>Reason: {n.reason}</span>
         </div>
-        <div className="scroll">
+        <Fit>
           <table>
             <thead><tr><th>Item</th><th>HSN</th><th>Qty</th><th>Taxable</th><th>GST %</th>{inter ? <th>IGST</th> : <><th>CGST</th><th>SGST</th></>}<th>Amount</th></tr></thead>
             <tbody>
@@ -37,7 +37,7 @@ export default function CreditNote() {
               ))}
             </tbody>
           </table>
-        </div>
+        </Fit>
         <dl>
           <dt>Taxable value</dt><dd>{rupees(n.taxable)}</dd>
           {inter ? <><dt>IGST</dt><dd>{rupees(n.igst)}</dd></> : <><dt>CGST</dt><dd>{rupees(n.cgst)}</dd><dt>SGST</dt><dd>{rupees(n.sgst)}</dd></>}

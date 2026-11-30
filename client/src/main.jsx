@@ -13,7 +13,22 @@ import rail from './assets/rail.jpg';
 import Dashboard from './pages/Dashboard';
 import './style.css';
 
-// Each page is downloaded the first time it is opened.
+/** Loads every screen's code ahead of time; a failure is fine, the screen asks again when opened. */
+const preload = () => [
+  () => import('./pages/Billing'),
+  () => import('./pages/Bill'),
+  () => import('./pages/Reports'),
+  () => import('./pages/Stock'),
+  () => import('./pages/Requests'),
+  () => import('./pages/Catalog'),
+  () => import('./pages/Employees'),
+  () => import('./pages/Salary'),
+  () => import('./pages/Bills'),
+  () => import('./pages/CreditNote'),
+  () => import('./pages/Admin'),
+  () => import('./pages/Account'),
+].forEach((load) => load().catch(() => {}));
+
 const Billing = lazy(() => import('./pages/Billing'));
 const Bill = lazy(() => import('./pages/Bill'));
 const Reports = lazy(() => import('./pages/Reports'));
@@ -84,6 +99,8 @@ function Login({ onLogin }) {
 
 function Shell({ user, toast }) {
   const shops = useData('/shops');
+  // Fetch the other screens' code in the background, so changing screens does not wait for it.
+  useEffect(() => { const t = setTimeout(preload, 1500); return () => clearTimeout(t); }, []);
   const pages = PAGES.filter((p) => canOpen(p, user.role))
     .map((p) => (user.role === 'admin' && p.adminLabel ? { ...p, label: p.adminLabel } : p));
   return (
@@ -132,4 +149,11 @@ function Root() {
 }
 
 registerApp();
+// After a new version is published, an open app may ask for files that are gone: reload to get the new ones.
+window.addEventListener('vite:preloadError', (e) => {
+  if (Date.now() - Number(sessionStorage.getItem('reloaded') || 0) < 30000) return;
+  e.preventDefault();
+  sessionStorage.setItem('reloaded', Date.now());
+  window.location.reload();
+});
 createRoot(document.getElementById('root')).render(<StrictMode><Root /></StrictMode>);

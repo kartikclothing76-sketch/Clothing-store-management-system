@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { api } from '../api';
-import { Form, Modal, Table, dateTime, rupees, today, useAction, useApp, useData } from '../ui';
+import { Fit, Form, Modal, Table, dateTime, rupees, today, useAction, useApp, useData } from '../ui';
 
 export default function Bill() {
   const { id } = useParams();
@@ -53,6 +53,7 @@ export default function Bill() {
           <span>Customer: {bill.customer_name || 'Walk-in'} {bill.customer_phone}</span><span>Paid by: {bill.payment_mode}</span>
           {inter && <><span>Deliver to: {bill.delivery_address}</span><span>Place of supply: {bill.supply_state_name} ({bill.supply_state})</span></>}
         </div>
+        <Fit>
         <table>
           <thead>
             {thermal
@@ -66,6 +67,7 @@ export default function Bill() {
                 {inter ? <td>{i.igst.toFixed(2)}</td> : <><td>{i.cgst.toFixed(2)}</td><td>{i.sgst.toFixed(2)}</td></>}<td>{i.total.toFixed(2)}</td></tr>))}
           </tbody>
         </table>
+        </Fit>
         <dl>
           {bill.discount > 0 && <><dt>Discount given</dt><dd>{rupees(bill.discount)}</dd></>}
           <dt>Taxable value</dt><dd>{rupees(bill.taxable)}</dd>

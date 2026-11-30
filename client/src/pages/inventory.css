@@ -22,8 +22,8 @@
 .level { min-width:150px; } .level > span { display:flex; justify-content:space-between; gap:10px; font-size:13.5px; } .level small { color:var(--muted); }
 .level > i { display:block; height:7px; border-radius:99px; background:#eceef2; margin-top:4px; overflow:hidden; }
 .level i i { display:block; height:100%; border-radius:99px; background:#16b978; } .level i i.low { background:#fd7e14; }
-.status { display:inline-block; white-space:nowrap; border-radius:99px; padding:5px 13px; font-size:12.5px; font-weight:700; border:1px solid; }
-.status.green { background:#e9f9f1; color:#0b7a52; border-color:#b7ebd3; } .status.amber { background:#fff2e6; color:#c2540a; border-color:#ffd3ac; } .status.red { background:#fff0f0; color:#c92a2a; border-color:#ffc9c9; }
+.inv-status { display:inline-block; white-space:nowrap; border-radius:99px; padding:5px 13px; font-size:12.5px; font-weight:700; border:1px solid; }
+.inv-status.green { background:#e9f9f1; color:#0b7a52; border-color:#b7ebd3; } .inv-status.amber { background:#fff2e6; color:#c2540a; border-color:#ffd3ac; } .inv-status.red { background:#fff0f0; color:#c92a2a; border-color:#ffc9c9; }
 .more { background:none; border:0; color:var(--ink); padding:4px 8px; }
 .pager { display:flex; justify-content:space-between; align-items:center; gap:8px; margin-top:14px; flex-wrap:wrap; }
 .pager div { display:flex; align-items:center; gap:4px; } .pager em { font-style:normal; color:var(--muted); margin:0 4px; }

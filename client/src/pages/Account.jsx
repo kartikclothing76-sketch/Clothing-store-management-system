@@ -1,7 +1,7 @@
 import { useState, useSyncExternalStore } from 'react';
 import { api, session } from '../api';
 import { canPrompt, isInstalled, onChange, promptInstall } from '../install';
-import { Form, PIN_FIELD, PageHead, ROLE_NAMES, isBoss, useAction, useApp, useData } from '../ui';
+import { Form, PIN_FIELD, PageHead, ROLE_NAMES, isBoss, useAction, useApp, useData, Modal } from '../ui';
 
 export function SettingsPage() {
   const { user, toast } = useApp();
@@ -19,6 +19,7 @@ export function SettingsPage() {
           </dl>
         </section>
         <EmailSettings />
+        {user.role === 'admin' && <KillSwitch />}
         {user.role !== 'admin' && <PinSettings />}
         <section>
           <h2>Change password</h2>
@@ -65,6 +66,35 @@ function PinSettings() {
           <Form key="new" submit="Save new PIN" fields={newFields} onSubmit={async (v) => save(v, { old_pin: oldPin })} />
           <p><button type="button" className="ghost" onClick={() => setOldPin(null)}>Cancel</button></p>
         </>
+      )}
+    </section>
+  );
+}
+
+function KillSwitch() {
+  const { toast } = useApp();
+  const [open, setOpen] = useState(false);
+  const [run, busy] = useAction();
+  return (
+    <section className="killswitch">
+      <h2>Kill switch: delete all data</h2>
+      <p className="muted">Empties the whole database. Only your admin account remains.</p>
+      <button type="button" className="delete" onClick={() => setOpen(true)}>Delete all data…</button>
+      {open && (
+        <Modal title="Delete all data" onClose={() => setOpen(false)}>
+          <p>This permanently deletes <b>every shop, user, product, photo, stock record, bill, credit note, employee, salary record and log</b>. Only your admin account remains. <b>It cannot be undone.</b></p>
+          <p className="muted small">GST rules normally require sales records to be kept for several years. Download them first.</p>
+          <p><button type="button" className="ghost" disabled={busy} onClick={() => run(() => api.download('/admin/sales-backup'))}>Download sales backup (Excel)</button></p>
+          <div className="destroy"><Form submit="Delete everything now"
+            fields={[{ name: 'password', label: 'Your password', type: 'password', required: true, autoComplete: 'current-password' },
+              { name: 'confirm', label: 'Type DELETE ALL', required: true, autoComplete: 'off', pattern: 'DELETE ALL', title: 'DELETE ALL in capital letters' }]}
+            onSubmit={async (v) => {
+              await api.post('/admin/factory-reset', v);
+              setOpen(false);
+              toast('All data has been deleted');
+              setTimeout(() => window.location.assign('/'), 1500);
+            }} /></div>
+        </Modal>
       )}
     </section>
   );

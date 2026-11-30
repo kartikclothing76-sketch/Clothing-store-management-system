@@ -3,7 +3,7 @@ import { ArrowLeft, ArrowRight, Boxes, Download, Ellipsis, LayoutGrid, Package, 
 import { api, qs } from '../api';
 import rail from '../assets/rail.jpg';
 import { ProductImage } from '../product';
-import { Form, Modal, DangerModal, ShopPicker, Table, dateTime, isBoss, rupees, today, useApp, useData, useShop } from '../ui';
+import { Fit, Form, Modal, DangerModal, ShopPicker, Table, dateTime, isBoss, rupees, today, useApp, useData, useShop } from '../ui';
 import './inventory.css';
 
 const PLACES = { main: 'Main storage', storage: 'Shop storage', shop: 'Shop floor' };
@@ -165,7 +165,7 @@ function Place({ place, shop }) {
           </select>
         </div>
         {stock.error && <p className="error">{stock.error}</p>}
-        <div className="scroll">
+        <Fit>
           <table className="inv-table">
             <thead><tr><th>Product Name</th><th>Category</th><th>Stock Level</th><th>Amount</th><th>Barcode</th><th>Status</th><th>Action</th></tr></thead>
             <tbody>
@@ -181,13 +181,13 @@ function Place({ place, shop }) {
                   </td>
                   <td>{rupees(r.price)}</td>
                   <td><code>{r.barcode}</code></td>
-                  <td><span className={`status ${STATUS[r.status][1]}`}>{STATUS[r.status][0]}</span></td>
+                  <td><span className={`inv-status ${STATUS[r.status][1]}`}>{STATUS[r.status][0]}</span></td>
                   <td>{choices.length > 0 && <button type="button" className="more" aria-label={`Actions for ${r.name} ${r.size}`} onClick={() => setMenu(r)}><Ellipsis size={20} /></button>}</td>
                 </tr>
               ))}
             </tbody>
           </table>
-        </div>
+        </Fit>
         {!loaded && !stock.error && <p className="muted">Loading…</p>}
         {loaded && !rows.length && (
           <p className="muted"><PackageX size={18} /> {all.length ? 'No products match.' : 'No products. Add them under Categories & products.'}</p>

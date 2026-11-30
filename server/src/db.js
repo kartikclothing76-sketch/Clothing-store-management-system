@@ -13,6 +13,9 @@ const pool = new Pool({
   // Opening a connection to a hosted database is slow, so keep idle ones for a while.
   idleTimeoutMillis: 4 * 60 * 1000,
   keepAlive: true,
+  // A dead connection must fail, not leave the screen waiting.
+  connectionTimeoutMillis: 20000,
+  query_timeout: 30000,
 });
 // Hosted databases close idle connections when they sleep. Without this handler that would stop the server.
 pool.on('error', (e) => console.error('Idle database connection closed:', e.message));
@@ -22,16 +25,17 @@ const one = async (sql, params, client = pool) => (await q(sql, params, client))
 
 async function tx(fn) {
   const client = await pool.connect();
+  let broken;
   try {
     await client.query('BEGIN');
     const result = await fn(client);
     await client.query('COMMIT');
     return result;
   } catch (e) {
-    await client.query('ROLLBACK');
+    await client.query('ROLLBACK').catch((err) => { broken = err; });
     throw e;
   } finally {
-    client.release();
+    client.release(broken); // a connection that cannot roll back is thrown away
   }
 }
 

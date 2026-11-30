@@ -89,6 +89,8 @@ router.post('/login', async (req, res) => {
 
 // Inside the app, a wrong value answers 400 (401 would sign the user out).
 const verify = (req, value, hash, wrong) => guarded(req.user.username, () => matches(value, hash), wrong, 400);
+/** Ask for the password again before something that cannot be undone. */
+const checkPassword = (req, password) => verify(req, password, req.user.password_hash, 'Password is wrong');
 const noAdminPin = (req, res, next) => (req.user.role === 'admin' ? fail('The admin signs in with a password only', 403) : next());
 
 router.post('/pin/check', requireAuth, noAdminPin, async (req, res) => {
@@ -116,4 +118,4 @@ router.post('/password', requireAuth, async (req, res) => {
   res.json({ token: sign({ ...req.user, token_version: req.user.token_version + 1 }, req.loginAt) });
 });
 
-module.exports = { router, requireAuth, allow, adminOnly, newPin };
+module.exports = { router, requireAuth, allow, adminOnly, newPin, checkPassword };

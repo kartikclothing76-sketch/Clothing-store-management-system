@@ -2,7 +2,7 @@
 const express = require('express');
 const bcrypt = require('bcryptjs');
 const { q, one, tx } = require('../db');
-const { allow, adminOnly, newPin } = require('../auth');
+const { allow, adminOnly, newPin, checkPassword } = require('../auth');
 const { fail, text, int, log, isBoss, email, sendExcel } = require('../util');
 const mailer = require('../mailer');
 
@@ -212,6 +212,25 @@ router.post('/admin/clear-movements', adminOnly, async (req, res) => {
     return rowCount;
   });
   res.json({ deleted });
+});
+
+// Every table this app creates, read from the schema, so nothing else in the database is ever touched.
+const TABLES = [...require('fs').readFileSync(require('path').join(__dirname, '../schema.sql'), 'utf8')
+  .matchAll(/CREATE TABLE IF NOT EXISTS (\w+)/g)].map((m) => m[1]);
+
+// The kill switch: delete all data. Only the admin account that asks remains.
+router.post('/admin/factory-reset', adminOnly, async (req, res) => {
+  if (req.body.confirm !== 'DELETE ALL') fail('Type DELETE ALL to confirm');
+  await checkPassword(req, req.body.password);
+  await tx(async (c) => {
+    const me = await one('SELECT * FROM users WHERE id=$1 FOR UPDATE', [req.user.id], c);
+    // ID numbers keep counting on, so an old sign-in or bill number can never point at new data.
+    await q(`TRUNCATE ${TABLES.join(', ')}`, [], c);
+    await q(`INSERT INTO users (id, name, username, password_hash, role, token_version, email) VALUES ($1,$2,$3,$4,'admin',$5,$6)`,
+      [me.id, me.name, me.username, me.password_hash, me.token_version, me.email], c);
+  });
+  console.log(`All data deleted by admin "${req.user.username}"`);
+  res.json({ ok: true });
 });
 
 router.get('/logs', adminOnly, async (req, res) => {
