@@ -478,6 +478,24 @@ test('product photos: only storage and bosses upload, only real pictures, shown 
   assert.equal((await fetch(`${base}/photos/${p.id}`)).status, 404);
 });
 
+test('a removed user\'s username can be used again, also on a database from before this rule', async () => {
+  const user = { name: 'Again', username: 'again', password: 'Passw0rd!', role: 'owner' };
+  await call('admin', 'POST', '/users', user);
+  await call('admin', 'POST', '/users', user, 409); // still in use
+  const first = (await call('admin', 'GET', '/users')).find((u) => u.username === 'again').id;
+  await call('admin', 'DELETE', `/users/${first}`);
+  // Recreate the old table rule, then upgrade as a server start does.
+  await q('DROP INDEX users_username');
+  await q("UPDATE users SET username='again-old' WHERE id=$1", [first]);
+  await q('ALTER TABLE users ADD CONSTRAINT users_username_key UNIQUE (username)');
+  await q("UPDATE users SET username='again' WHERE id=$1", [first]);
+  await migrate();
+  await call('admin', 'POST', '/users', { ...user, password: 'NewPassw0rd!' });
+  await call(null, 'POST', '/auth/login', { username: 'again', password: 'Passw0rd!' }, 401); // old password is dead
+  const r = await call(null, 'POST', '/auth/login', { username: 'again', password: 'NewPassw0rd!' });
+  assert.notEqual(r.user.id, first);
+});
+
 test('removing a shop needs empty stock and disables its users', async () => {
   await call('owner', 'DELETE', `/shops/${ids.shop}`, null, 409);
   await call('owner', 'DELETE', `/shops/${ids.other}`);

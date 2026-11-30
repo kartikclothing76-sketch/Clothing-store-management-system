@@ -9,7 +9,7 @@ CREATE TABLE IF NOT EXISTS shops (
 CREATE TABLE IF NOT EXISTS users (
   id SERIAL PRIMARY KEY,
   name TEXT NOT NULL,
-  username TEXT NOT NULL UNIQUE,
+  username TEXT NOT NULL,
   password_hash TEXT NOT NULL,
   role TEXT NOT NULL CHECK (role IN ('admin','owner','shopkeeper','shop_storage','main_storage')),
   shop_id INT REFERENCES shops(id),
@@ -17,6 +17,9 @@ CREATE TABLE IF NOT EXISTS users (
   token_version INT NOT NULL DEFAULT 0
 );
 -- From this moment the user cannot use the app, until an admin unlocks.
+-- Only users who still exist need different usernames; a removed user's name can be used again.
+ALTER TABLE users DROP CONSTRAINT IF EXISTS users_username_key;
+CREATE UNIQUE INDEX IF NOT EXISTS users_username ON users (username) WHERE active;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS lock_at TIMESTAMPTZ;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS pin_hash TEXT NOT NULL DEFAULT '';
 -- Wrong password / PIN tries per username, kept here so a server restart does not reset them.

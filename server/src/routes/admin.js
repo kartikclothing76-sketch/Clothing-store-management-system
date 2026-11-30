@@ -88,6 +88,7 @@ router.post('/users', adminAdds, async (req, res) => {
   if (!f.password) fail('Password is required');
   const row = await one('INSERT INTO users (name, username, password_hash, role, shop_id, email) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id',
     [f.name, f.username, await bcrypt.hash(f.password, 10), f.role, f.shopId, f.email]);
+  await q('DELETE FROM login_failures WHERE username=$1', [f.username]); // a new user starts unlocked
   await log(req, 'user.add', `${f.username} (${f.role})`);
   res.status(201).json(row);
 });
