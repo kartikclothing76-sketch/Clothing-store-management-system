@@ -1,7 +1,7 @@
 import { StrictMode, Suspense, lazy, useCallback, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
-import { BarChart3, Boxes, ClipboardList, FilePlus2, Home, Package, ReceiptText, UserCog, Users as UsersIcon, Wallet } from 'lucide-react';
+import { Banknote, BarChart3, Boxes, ClipboardList, FilePlus2, Home, Package, ReceiptText, UserCog, Users as UsersIcon, Wallet } from 'lucide-react';
 import '@fontsource-variable/urbanist';
 import '@fontsource/caveat/600.css';
 import { api, session } from './api';
@@ -11,6 +11,7 @@ import { Locked, PaymentReminder, reminderDue, useSessionWatch } from './access'
 import { registerApp } from './install';
 import rail from './assets/rail.jpg';
 import Dashboard from './pages/Dashboard';
+import { useAutoDownload } from './download';
 import './style.css';
 
 /** Loads every screen's code ahead of time; a failure is fine, the screen asks again when opened. */
@@ -24,6 +25,7 @@ const preload = () => [
   () => import('./pages/Employees'),
   () => import('./pages/Salary'),
   () => import('./pages/Bills'),
+  () => import('./pages/Cash'),
   () => import('./pages/CreditNote'),
   () => import('./pages/Admin'),
   () => import('./pages/Account'),
@@ -37,6 +39,7 @@ const Requests = lazy(() => import('./pages/Requests'));
 const Catalog = lazy(() => import('./pages/Catalog'));
 const Employees = lazy(() => import('./pages/Employees'));
 const Salary = lazy(() => import('./pages/Salary'));
+const Cash = lazy(() => import('./pages/Cash'));
 const Bills = lazy(() => import('./pages/Bills'));
 const CreditNote = lazy(() => import('./pages/CreditNote'));
 const Shops = lazy(() => import('./pages/Admin').then((m) => ({ default: m.Shops })));
@@ -49,6 +52,7 @@ const SettingsPage = lazy(() => import('./pages/Account').then((m) => ({ default
 const PAGES = [
   { path: '/', label: 'Dashboard', icon: Home, el: <Dashboard />, roles: ['shopkeeper', 'shop_storage', 'main_storage'] },
   { path: '/billing', label: 'New bill', icon: FilePlus2, el: <Billing />, roles: ['shopkeeper'] },
+  { path: '/cash', label: 'Cash counter', icon: Banknote, el: <Cash />, roles: ['shopkeeper'] },
   { path: '/bills', label: 'Bill / Invoice', icon: ReceiptText, el: <Bills />, roles: ['shopkeeper'] },
   { path: '/reports', label: 'Sales reports', icon: BarChart3, el: <Reports />, roles: ['shopkeeper'] },
   { path: '/stock', label: 'Stock management', icon: Boxes, el: <Stock />, roles: ['shopkeeper', 'shop_storage', 'main_storage'] },
@@ -60,7 +64,9 @@ const PAGES = [
   { path: '/shops', label: 'Shops', el: <Shops />, roles: [], hidden: true },
   { path: '/logs', label: 'System logs', el: <Logs />, roles: [], adminOnly: true, hidden: true },
 ];
-const canOpen = (page, role) => (page.adminOnly ? role === 'admin' : role === 'admin' || role === 'owner' || page.roles.includes(role));
+// With one shop, a storage manager also does the main storage work.
+const canOpen = (page, { role, storekeeper }) => (page.adminOnly ? role === 'admin'
+  : role === 'admin' || role === 'owner' || page.roles.includes(role) || Boolean(storekeeper && page.roles.includes('main_storage')));
 
 function Login({ onLogin }) {
   const [error, setError] = useState('');
@@ -97,20 +103,24 @@ function Login({ onLogin }) {
   );
 }
 
+/** Needs the app context, so it sits inside the provider. */
+function AutoDownload() { useAutoDownload(); return null; }
+
 function Shell({ user, toast }) {
   const shops = useData('/shops');
   // Fetch the other screens' code in the background, so changing screens does not wait for it.
   useEffect(() => { const t = setTimeout(preload, 1500); return () => clearTimeout(t); }, []);
-  const pages = PAGES.filter((p) => canOpen(p, user.role))
+  const pages = PAGES.filter((p) => canOpen(p, user))
     .map((p) => (user.role === 'admin' && p.adminLabel ? { ...p, label: p.adminLabel } : p));
   return (
     <App.Provider value={{ user, toast, shops: shops.data || [], reloadShops: shops.reload }}>
+      <AutoDownload />
       <Layout user={user} pages={pages}>
         <Suspense fallback={<p className="muted">Loading…</p>}>
         <Routes>
           {pages.map((p) => <Route key={p.path} path={p.path} element={p.el} />)}
-          {canOpen(PAGES[1], user.role) && <Route path="/bills/:id" element={<Bill />} />}
-          {canOpen(PAGES[1], user.role) && <Route path="/returns/:id" element={<CreditNote />} />}
+          {canOpen(PAGES[1], user) && <Route path="/bills/:id" element={<Bill />} />}
+          {canOpen(PAGES[1], user) && <Route path="/returns/:id" element={<CreditNote />} />}
           <Route path="/settings" element={<SettingsPage />} />
           <Route path="/help" element={<Help />} />
           <Route path="*" element={<Navigate to="/" replace />} />

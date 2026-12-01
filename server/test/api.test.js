@@ -15,6 +15,9 @@ const { deductions, cappedPfWage } = require('../src/payroll');
 const { ean13 } = require('../src/barcode');
 const mailer = require('../src/mailer');
 const { slip } = require('../src/salary');
+const report = require('../src/report');
+const { foldMain } = require('../src/stock');
+const { tx } = require('../src/db');
 
 let server, base;
 const tokens = {};
@@ -500,6 +503,123 @@ test('removing a shop needs empty stock and disables its users', async () => {
   await call('owner', 'DELETE', `/shops/${ids.shop}`, null, 409);
   await call('owner', 'DELETE', `/shops/${ids.other}`);
   await call('keeperb', 'GET', '/shops', null, 401);
+});
+
+test('cash counter: sales, refunds, added cash, expenses and day-end take carry forward', async () => {
+  await q('DELETE FROM cash_entries');
+  const start = await call('keeper', 'GET', '/cash');
+  const have = start.balance;
+  await call('keeper', 'POST', '/cash', { kind: 'add', amount: 1000, note: 'Change from bank' });
+  await call('keeper', 'POST', '/cash', { kind: 'expense', amount: 50 }, 400); // must say what for
+  await call('keeper', 'POST', '/cash', { kind: 'expense', amount: 50, note: 'Tea' });
+  await call('keeper', 'POST', '/cash', { kind: 'take', amount: have + 951 }, 409);
+  await call('keeper', 'POST', '/cash', { kind: 'take', amount: have + 950 - 200 });
+  await call('keeper', 'POST', '/cash', { kind: 'kept', amount: 5 }, 400);
+  await call('keeper', 'POST', '/cash', { kind: 'add', amount: -5 }, 400);
+  await call('keeper', 'POST', '/cash', { kind: 'add', amount: 5, shop_id: ids.other }, 403);
+  await call('store', 'GET', '/cash', null, 403);
+  const day = await call('keeper', 'GET', '/cash');
+  assert.deepEqual([day.balance, day.closing, day.expense], [200, 200, -50]);
+  assert.equal(Math.round((day.opening + day.sale + day.cancel + day.refund + day.add + day.expense + day.take) * 100), 20000);
+
+  const bill = await call('keeper', 'POST', '/bills', { payment_mode: 'Cash', items: [{ product_id: ids.shirt, qty: 1 }] });
+  const total = (await call('keeper', 'GET', `/bills/${bill.id}`)).total;
+  assert.equal((await call('keeper', 'GET', '/cash')).balance, 200 + total);
+  await call('keeper', 'POST', `/bills/${bill.id}/cancel`, { reason: 'wrong' });
+  assert.equal((await call('keeper', 'GET', '/cash')).balance, 200);
+  await call('keeper', 'POST', '/bills', { payment_mode: 'UPI', items: [{ product_id: ids.shirt, qty: 1 }] });
+  assert.equal((await call('keeper', 'GET', '/cash')).balance, 200);
+
+  // Yesterday's closing is today's opening.
+  await q(`UPDATE shops SET cash_since = now() - interval '10 days'`);
+  await q(`UPDATE cash_entries SET created_at = created_at - interval '1 day'`);
+  const next = await call('keeper', 'GET', '/cash');
+  const prev = new Date(Date.now() - 86400000).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+  assert.equal(next.opening, (await call('keeper', 'GET', `/cash?date=${prev}`)).closing);
+
+  // Deleting sales leaves the money in the counter.
+  await call('keeper', 'POST', '/bills', { payment_mode: 'Cash', items: [{ product_id: ids.shirt, qty: 1 }] });
+  const before = (await call('keeper', 'GET', '/cash')).balance;
+  await call('admin', 'POST', '/admin/clear-sales', { confirm: 'DELETE' });
+  assert.equal((await call('keeper', 'GET', '/cash')).balance, before);
+  const book = new ExcelJS.Workbook();
+  await book.xlsx.load(await call('keeper', 'GET', '/cash?format=xlsx'));
+  assert.deepEqual(book.worksheets.map((w) => w.name), ['Days', 'Entries']);
+  await call('keeper', 'POST', '/bills', { payment_mode: 'Cash', items: [{ product_id: ids.shirt, qty: 1 }] });
+});
+
+test('every list exports, with the same limits as the screens', async () => {
+  const sheet = async (who, url) => { const b = new ExcelJS.Workbook(); await b.xlsx.load(await call(who, 'GET', url)); return b; };
+  const text = (b) => JSON.stringify(b.worksheets.map((w) => w.getSheetValues()));
+  for (const url of ['/export/products', `/export/movements?location=shop&shop_id=${ids.shop}`, '/export/requests', '/export/bills', '/export/employees', '/export/users', '/export/shops', '/export/logs']) {
+    await sheet('admin', url);
+  }
+  assert.ok(!text(await sheet('owner', '/export/users')).includes('Secret Admin'));
+  assert.ok(!text(await sheet('owner', `/export/movements?location=main`)).includes('Secret Admin'));
+  await call('owner', 'GET', '/export/logs', null, 404);
+  await call('keeper', 'GET', '/export/users', null, 403);
+  await call('keeper', 'GET', `/export/bills?shop_id=${ids.other}`, null, 403);
+  await call('store', 'GET', '/export/employees', null, 403);
+  await call('keeper', 'GET', '/export/period?month=2026-11', null, 403);
+  await call('owner', 'GET', '/export/period?month=2026-13', null, 400);
+  const month = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' }).slice(0, 7);
+  for (const url of [`/export/period?month=${month}`, `/export/period?year=${month.slice(0, 4)}`, '/export/period?fy=2026']) {
+    const all = await sheet('owner', url);
+    assert.ok(all.getWorksheet('Bills') && all.getWorksheet('Cash counter') && all.getWorksheet('Salary paid'));
+    assert.ok(!text(all).includes('Secret Admin'), 'owner must not see the admin name');
+  }
+});
+
+test('month and year files are emailed to owners once, and retried after a failure', async () => {
+  assert.deepEqual(report.ended('2027-01-01'), [{ month: '2026-12' }, { year: '2026' }]);
+  assert.equal(report.period({ month: '2027-02' }).to, '2027-02-28');
+  await q('DELETE FROM report_mail');
+  await q(`UPDATE users SET email='' `);
+  await q(`UPDATE users SET email='boss@example.com' WHERE username='owner'`);
+  await q(`UPDATE users SET email='admin@example.com' WHERE username='admin'`);
+  const [y, m] = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' }).split('-').map(Number);
+  const nextMonth = new Date(Date.UTC(y, m, 1)).toISOString().slice(0, 10); // pretend this month has ended
+  const mails = [];
+  const collect = async (mail) => mails.push(mail);
+  assert.equal(await report.sendDue(async () => { throw new Error('down'); }, nextMonth), 0);
+  assert.equal(await report.sendDue(collect, nextMonth), 0, 'waits an hour before trying again');
+  await q(`UPDATE report_mail SET tried_at = now() - interval '2 hours'`);
+  const sent = await report.sendDue(collect, nextMonth);
+  assert.ok(sent >= 1);
+  assert.ok(mails.every((x) => x.to === 'boss@example.com' && x.attachments[0].name.endsWith('.xlsx') && x.attachments[0].content.length > 1000));
+  assert.equal(await report.sendDue(collect, nextMonth), 0);
+  assert.equal(await report.sendDue(collect, '2020-05-01'), 0, 'nothing is sent for a time without data');
+});
+
+test('with one shop the main storage becomes the shop storage; with two it works as before', async () => {
+  await call('admin', 'POST', '/shops', { name: 'Shop D' });
+  const gone = (await call('admin', 'GET', '/shops')).filter((s) => s.id !== ids.shop);
+  await call('admin', 'POST', '/stock/receive', { product_id: ids.shirt, qty: 40 });
+  const [main, store] = [await qty('main'), await qty('storage')];
+  for (const s of gone) {
+    await q('UPDATE stock SET qty=0 WHERE shop_id=$1', [s.id]);
+    await call('admin', 'DELETE', `/shops/${s.id}`);
+  }
+  assert.deepEqual([await qty('main'), await qty('storage')], [0, main + store]);
+  const me = await call('central', 'GET', '/auth/me');
+  assert.deepEqual([me.role, me.shop_id, me.storekeeper], ['shop_storage', ids.shop, true]);
+  for (const who of ['central', 'store']) await call(who, 'POST', '/stock/receive', { product_id: ids.shirt, qty: 5 });
+  assert.equal(await qty('storage'), main + store + 10);
+  const floor = await qty('shop');
+  await call('central', 'POST', '/stock/transfer', { to: 'shop', product_id: ids.shirt, qty: 3 });
+  assert.equal(await qty('shop'), floor + 3);
+  await call('central', 'GET', '/requests');
+  await call('central', 'GET', '/alerts');
+  await call('central', 'GET', '/dashboard');
+  await call('central', 'GET', '/cash', null, 403);
+  await call('admin', 'POST', '/stock/adjust', { location: 'main', product_id: ids.shirt, delta: 1, note: 'x' }, 409);
+  assert.equal(await tx((c) => foldMain(c)), 0);
+
+  ids.third = (await call('admin', 'POST', '/shops', { name: 'Shop C' })).id;
+  assert.equal((await call('central', 'GET', '/auth/me')).role, 'main_storage');
+  await call('store', 'POST', '/stock/receive', { product_id: ids.shirt, qty: 1 }, 403);
+  await call('central', 'POST', '/stock/receive', { product_id: ids.shirt, qty: 7 });
+  assert.equal(await qty('main'), 7);
 });
 
 test('kill switch: only the admin, with password and confirmation, empties everything but the admin', async () => {

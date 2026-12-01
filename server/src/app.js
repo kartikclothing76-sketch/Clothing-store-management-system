@@ -29,7 +29,7 @@ app.get('/api/photos/:id', async (req, res) => {
 });
 const api = express.Router();
 api.use(requireAuth);
-for (const name of ['admin', 'inventory', 'sales', 'staff', 'dashboard']) api.use(require(`./routes/${name}`));
+for (const name of ['admin', 'inventory', 'sales', 'staff', 'dashboard', 'cash', 'export']) api.use(require(`./routes/${name}`));
 app.use('/api', api);
 app.use('/api', (req, res) => res.status(404).json({ error: 'Not found' }));
 

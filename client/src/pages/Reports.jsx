@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api, qs } from '../api';
-import { PageHead, DangerModal, ShopPicker, Table, dateTime, rupees, today, useAction, useApp, useData, useShop } from '../ui';
+import { PageHead, DangerModal, ShopPicker, Table, dateTime, isBoss, rupees, today, useAction, useApp, useData, useShop } from '../ui';
+import { AllData } from '../download';
 
 export default function Reports() {
   const [shop, setShop] = useShop();
@@ -37,6 +38,7 @@ export default function Reports() {
           <p><button type="button" className="ghost" onClick={() => run(() => api.download('/admin/sales-backup'))}>Download backup (Excel)</button></p>
         </DangerModal>
       )}
+      {isBoss(user) && <AllData />}
       {error && <p className="error">{error}</p>}
       {data && (
         <>

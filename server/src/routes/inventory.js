@@ -144,9 +144,12 @@ router.post('/stock/receive', allow('main_storage'), async (req, res) => {
   const note = text(req.body.note, 'Note', { required: false });
   await tx(async (c) => {
     await S.activeProduct(c, productId);
-    await S.lock(c, [['main', 0]]);
-    await S.change(c, 'main', 0, productId, qty);
-    await S.record(c, { productId, qty, kind: 'receive', to: ['main', 0], note, userId: req.user.id });
+    // With one shop the supplier's goods go straight into its storage.
+    const only = await S.oneShop(c);
+    const [place, shopId] = only ? ['storage', only] : ['main', 0];
+    await S.lock(c, [[place, shopId]]);
+    await S.change(c, place, shopId, productId, qty);
+    await S.record(c, { productId, qty, kind: 'receive', to: [place, shopId], note, userId: req.user.id });
     await log(req, 'stock.receive', `product ${productId} x ${qty}`, req.user.id, c);
   });
   res.status(201).json({ ok: true });
@@ -176,6 +179,7 @@ router.post('/stock/adjust', allow('main_storage', 'shop_storage'), async (req, 
   const note = text(req.body.note, 'Reason');
   await tx(async (c) => {
     if (location !== 'main') await S.activeShop(c, shopId);
+    else if (await S.oneShop(c)) fail('There is only one shop, so use its shop storage', 409);
     await S.activeProduct(c, productId);
     await S.lock(c, [[location, shopId]]);
     await S.change(c, location, shopId, productId, delta);
@@ -242,6 +246,7 @@ router.get('/alerts', async (req, res) => {
   const params = [];
   if (isBoss(req.user)) where = 'TRUE';
   else if (role === 'main_storage') where = `a.location='storage'`;
+  else if (req.user.storekeeper) { where = 'a.shop_id=$1'; params.push(shopId); }
   else if (role === 'shop_storage') { where = `a.location='shop' AND a.shop_id=$1`; params.push(shopId); }
   else return res.json([]);
   res.json(await q(`SELECT a.id, a.location, a.shop_id, a.qty, a.created_at, c.name AS category, s.name AS shop_name
@@ -250,3 +255,4 @@ router.get('/alerts', async (req, res) => {
 });
 
 module.exports = router;
+module.exports.viewPlace = viewPlace;

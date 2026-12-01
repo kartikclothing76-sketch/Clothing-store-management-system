@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { api } from '../api';
 import { AdminTabs, PIN_FIELD, PageHead, Form, Modal, ROLE_NAMES, Table, dateTime, useAction, useApp, useData } from '../ui';
+import { ExportButton } from '../download';
 
 export function Shops() {
   const { user, shops, reloadShops, toast } = useApp();
@@ -11,7 +12,7 @@ export function Shops() {
     <>
       <PageHead title="Shops" />
       <AdminTabs />
-      {user.role === 'admin' && <div className="bar"><button onClick={() => setModal({})}>Add shop</button></div>}
+      <div className="bar">{user.role === 'admin' && <button onClick={() => setModal({})}>Add shop</button>}<ExportButton url="/export/shops" /></div>
       <Table rows={shops} empty="No shops yet. Add your first shop." columns={[
         ['Name', 'name'], ['Address', 'address'], ['Phone', 'phone'], ['GSTIN', 'gstin'],
         ['', (s) => (
@@ -86,6 +87,7 @@ export function Users() {
       {user.role === 'admin'
         ? <div className="bar"><button onClick={() => setModal({})}>Add user</button></div>
         : <p className="muted">You can change a user’s password and email. An admin manages everything else.</p>}
+      <div className="bar"><ExportButton url="/export/users" /></div>
       <Table rows={list.data} error={list.error} columns={[
         ['Name', 'name'], ['Username', 'username'], ['Email', 'email'], ['Role', (u) => ROLE_NAMES[u.role]], ['Shop', 'shop_name'],
         ...(user.role === 'admin' ? [['Access', (u) => <Access user={u} />]] : []),
@@ -126,7 +128,8 @@ export function Logs() {
     <>
       <PageHead title="System logs" />
       <AdminTabs />
-      <p className="muted">Latest 500 entries.</p>
+      <p className="muted">Latest 500 entries. The Excel file holds up to 50,000.</p>
+      <div className="bar"><ExportButton url="/export/logs" /></div>
       <Table rows={logs.data} error={logs.error} columns={[
         ['Time', (l) => dateTime(l.created_at)], ['User', (l) => l.user_name || '—'], ['Action', 'action'], ['Detail', 'detail'], ['IP', 'ip'],
       ]} />

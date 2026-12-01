@@ -3,6 +3,7 @@ import { api } from '../api';
 import { CameraScanner, Labels } from '../barcode';
 import { ProductImage, shrinkPhoto } from '../product';
 import { PageHead, Form, Modal, Table, isBoss, rupees, useAction, useApp, useData } from '../ui';
+import { ExportButton } from '../download';
 
 export default function Catalog() {
   const { user, toast } = useApp();
@@ -13,7 +14,7 @@ export default function Catalog() {
   const [run] = useAction();
   const boss = isBoss(user);
   const canCategory = boss || user.role === 'shopkeeper';
-  const canProduct = boss || user.role === 'main_storage';
+  const canProduct = boss || user.role === 'main_storage' || Boolean(user.storekeeper);
   const done = (message) => { setModal(null); categories.reload(); products.reload(); toast(message); };
   const remove = (url, name) => window.confirm(`Remove ${name}?`) && run(async () => { await api.del(url); done('Removed'); });
 
@@ -21,7 +22,7 @@ export default function Catalog() {
     <>
       <PageHead title="Categories & products" />
       <section>
-        <div className="bar"><h2>Categories</h2>{canCategory && <button onClick={() => setModal({ type: 'category' })}>Add category</button>}</div>
+        <div className="bar"><h2>Categories</h2><ExportButton url="/export/products" />{canCategory && <button onClick={() => setModal({ type: 'category' })}>Add category</button>}</div>
         <Table rows={categories.data} error={categories.error} columns={[
           ['Name', 'name'], ['HSN code', 'hsn'],
           ['', (c) => canCategory && <button className="ghost" onClick={() => remove(`/categories/${c.id}`, `${c.name} and its products`)}>Remove</button>],

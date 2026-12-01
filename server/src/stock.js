@@ -72,4 +72,26 @@ async function transfer(client, { shopId, to, productId, qty, userId, note }) {
   await record(client, { productId, qty, kind: 'transfer', from, to: dest, note, userId });
 }
 
-module.exports = { THRESHOLDS, lock, change, record, transfer, activeShop, activeProduct };
+/** The id of the shop when there is exactly one, otherwise null. */
+async function oneShop(client) {
+  const rows = await q('SELECT id FROM shops WHERE active ORDER BY id LIMIT 2', [], client);
+  return rows.length === 1 ? rows[0].id : null;
+}
+/** With only one shop there is no separate main storage: its goods belong to that shop's storage. */
+async function foldMain(client, userId) {
+  const shopId = await oneShop(client);
+  if (!shopId) return 0;
+  await lock(client, [['main', 0], ['storage', shopId]]);
+  const rows = await q(`SELECT product_id, qty FROM stock WHERE location='main' AND shop_id=0 AND qty>0 ORDER BY product_id`, [], client);
+  if (!rows.length) return 0;
+  const by = userId ?? (await one(`SELECT id FROM users WHERE role='admin' AND active LIMIT 1`, [], client))?.id;
+  if (!by) return 0;
+  for (const r of rows) {
+    await change(client, 'main', 0, r.product_id, -r.qty);
+    await change(client, 'storage', shopId, r.product_id, r.qty);
+    await record(client, { productId: r.product_id, qty: r.qty, kind: 'transfer', from: ['main', 0], to: ['storage', shopId], note: 'One shop: main storage joined with shop storage', userId: by });
+  }
+  return rows.length;
+}
+
+module.exports = { oneShop, foldMain, THRESHOLDS, lock, change, record, transfer, activeShop, activeProduct };

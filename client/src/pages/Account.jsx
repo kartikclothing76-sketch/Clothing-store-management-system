@@ -108,6 +108,7 @@ function EmailSettings() {
     <section>
       <h2>Email alerts</h2>
       <p className="muted">Shop storage managers are emailed when the shop floor runs low; main storage managers when a shop storage runs low.</p>
+      {isBoss(user) && <p className="muted">The data file of each month and year is emailed to every owner who has an email here (to the admin if no owner has one).</p>}
       <Form submit="Save email" initial={{ email: user.email }} fields={[{ name: 'email', label: 'Your email', type: 'email' }]}
         onSubmit={async (v) => { await api.put('/my-email', v); user.email = v.email.trim(); toast('Email saved'); }} />
       {status.data && (status.data.configured
@@ -151,6 +152,10 @@ export function Help() {
     is('shopkeeper') && ['Scan barcodes', 'On New bill, scan with a USB or Bluetooth scanner, or press Camera. Print labels under Categories & products.'],
     is('shopkeeper') && ['Reprint a bill', 'Open Bill / Invoice and search by bill number, customer name or phone.'],
     is('shopkeeper') && ['Ask for more stock', 'Open Stock management → Shop floor → Request next to the item.'],
+    is('shopkeeper') && ['Count the cash', 'Open Cash counter. Add cash that is not from a sale, record expenses, and at day end use Take cash. What is left carries to the next day.'],
+    is('shopkeeper') && ['Pay a small expense', 'On New bill press Misc expense, enter the amount and what it was for. It comes out of the cash counter.'],
+    boss && ['Download your data', 'Every list has Export to Excel. Sales reports → Download all data gives a full month or year.'],
+    user.storekeeper && ['Receive and send stock', 'Open Stock management → Shop storage. Add stock records a delivery; Send fills the shop floor.'],
     is('main_storage') && ['Receive and send stock', 'Open Stock management → Main storage. Add stock records a delivery; Send moves it to a shop storage.'],
     is('shop_storage') && ['Fill the shop floor', 'Open Stock requests and press Send, or go to Stock management → Shop storage → Send.'],
     is('shopkeeper') && ['Record leave and pay salary', 'Use Employees & leave to record leave, then Salary to review the month and Mark paid.'],

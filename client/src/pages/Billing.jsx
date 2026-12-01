@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Banknote, CreditCard, LayoutGrid, Maximize, Minus, Plus, Printer, QrCode, ReceiptText, RotateCcw, ScanLine, Search, ShoppingCart, Trash2 } from 'lucide-react';
+import { Banknote, CreditCard, LayoutGrid, Maximize, Minus, Plus, Printer, QrCode, ReceiptText, RotateCcw, ScanLine, Search, ShoppingCart, Trash2, Wallet } from 'lucide-react';
 import { api, qs } from '../api';
 import { CameraScanner } from '../barcode';
+import { CashDialog } from '../cash';
 import { ProductImage, categoryIcon } from '../product';
 import { ShopPicker, rupees, useAction, useData, useShop } from '../ui';
 import './pos.css';
@@ -13,6 +14,7 @@ const SHORTCUTS = [['Search item', 'F1'], ['Quantity', 'F2'], ['Discount', 'F3']
 
 export default function Billing() {
   const [shop, setShop] = useShop();
+  const [expense, setExpense] = useState(false);
   return (
     <div className="pos">
       <header className="pos-head">
@@ -21,12 +23,14 @@ export default function Billing() {
           <p className={shop ? 'live' : ''}>{shop ? 'Terminal active for immediate sales.' : 'Select a shop to start billing.'}</p>
         </div>
         <ShopPicker value={shop} onChange={setShop} />
+        {shop && <button type="button" className="ghost" onClick={() => setExpense(true)}><Wallet size={16} /> Misc expense</button>}
         {document.fullscreenEnabled && (
           <button type="button" className="fullscreen" aria-label="Full screen" title="Full screen"
             onClick={() => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen())}><Maximize size={18} /></button>
         )}
       </header>
       {shop && <Terminal key={shop} shop={shop} />}
+      {expense && shop && <CashDialog kind="expense" shop={shop} onClose={() => setExpense(false)} />}
     </div>
   );
 }

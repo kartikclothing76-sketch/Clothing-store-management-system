@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { qs } from '../api';
 import { PageHead, ShopPicker, Table, dateTime, rupees, useData, useShop } from '../ui';
+import { ExportButton } from '../download';
 
 export default function Bills() {
   const [shop, setShop] = useShop();
@@ -15,6 +16,7 @@ export default function Bills() {
           <ShopPicker value={shop} onChange={setShop} all />
           <label>Find a bill<input value={search} maxLength={60} placeholder="Bill number, customer or phone" onChange={(e) => setSearch(e.target.value)} /></label>
           <Link className="button" to="/billing">New bill</Link>
+          <ExportButton url={`/export/bills${qs({ shop_id: shop })}`} />
         </div>
         <Table rows={bills.data} error={bills.error} empty="No bills found." columns={[
           ['Bill no', (b) => <Link to={`/bills/${b.id}`}>{b.bill_no}</Link>], ['Date', (b) => dateTime(b.created_at)], ['Shop', 'shop_name'],

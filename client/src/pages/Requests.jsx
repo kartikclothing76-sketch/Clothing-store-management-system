@@ -1,5 +1,6 @@
 import { api, qs } from '../api';
 import { PageHead, ShopPicker, Table, dateTime, isBoss, useAction, useApp, useData, useShop } from '../ui';
+import { ExportButton } from '../download';
 
 export default function Requests() {
   const { user } = useApp();
@@ -13,7 +14,7 @@ export default function Requests() {
     <>
       <PageHead title="Stock requests" />
       <p className="muted">Shop keepers raise requests from Stock → Shop floor → Request.</p>
-      <div className="bar"><ShopPicker value={shop} onChange={setShop} all /></div>
+      <div className="bar"><ShopPicker value={shop} onChange={setShop} all /><ExportButton url={`/export/requests${qs({ shop_id: shop })}`} /></div>
       <Table rows={list.data} error={list.error} empty="No requests yet." columns={[
         ['Date', (r) => dateTime(r.created_at)], ['Shop', 'shop_name'], ['Item', (r) => `${r.name} ${r.size}`], ['Asked', 'qty'],
         ['In shop storage', 'available'], ['By', 'user_name'],

@@ -12,12 +12,23 @@ const sign = (u, at = now()) => jwt.sign({ id: u.id, v: u.token_version, at, exp
 const lockIn = (u) => (u.lock_at ? Math.max(0, Math.ceil((u.lock_at - Date.now()) / 1000)) : null);
 // Times left are sent as seconds, so a wrong clock on the user's device does not matter.
 const publicUser = (u, at) => ({ id: u.id, name: u.name, username: u.username, email: u.email, role: u.role, shop_id: u.shop_id, shop_name: u.shop_name,
-  has_pin: Boolean(u.pin_hash), expires_in: at + SESSION_SECONDS - now(), lock_at: u.lock_at, lock_in: lockIn(u) });
+  has_pin: Boolean(u.pin_hash), storekeeper: Boolean(u.storekeeper), expires_in: at + SESSION_SECONDS - now(), lock_at: u.lock_at, lock_in: lockIn(u) });
 const checkLock = (u) => {
   if (u.role !== 'admin' && lockIn(u) === 0) fail('Your access is locked. Please make the payment for services.', 423);
 };
 const findUser = (where, params) =>
   one(`SELECT u.*, s.name AS shop_name FROM users u LEFT JOIN shops s ON s.id=u.shop_id WHERE ${where} AND u.active`, params);
+
+const STORE_ROLES = ['shop_storage', 'main_storage'];
+/** With only one shop there is only one store room, so either kind of storage manager does all of its work. */
+async function oneStore(user) {
+  if (!STORE_ROLES.includes(user.role)) return user;
+  const shops = await q('SELECT id, name FROM shops WHERE active LIMIT 2');
+  if (shops.length === 1 && (user.role === 'main_storage' || user.shop_id === shops[0].id)) {
+    Object.assign(user, { role: 'shop_storage', shop_id: shops[0].id, shop_name: shops[0].name, storekeeper: true });
+  }
+  return user;
+}
 
 async function requireAuth(req, res, next) {
   let payload;
@@ -27,14 +38,15 @@ async function requireAuth(req, res, next) {
   const at = payload.at ?? payload.iat;
   if (!user || user.token_version !== payload.v || now() - at >= SESSION_SECONDS) fail('Please sign in again', 401);
   checkLock(user);
-  req.user = user;
+  req.user = await oneStore(user);
   req.loginAt = at;
   next();
 }
 
 /** Admin always passes; owner passes wherever a role list does not say "admin only". */
 const allow = (...roles) => (req, res, next) => {
-  if (req.user.role === 'admin' || req.user.role === 'owner' || roles.includes(req.user.role)) return next();
+  const { role, storekeeper } = req.user;
+  if (role === 'admin' || role === 'owner' || roles.includes(role) || (storekeeper && roles.includes('main_storage'))) return next();
   fail('You do not have permission for this', 403);
 };
 const adminOnly = (req, res, next) => (req.user.role === 'admin' ? next() : fail('Not found', 404));
@@ -84,7 +96,7 @@ router.post('/login', async (req, res) => {
   checkLock(user); // only after the password or PIN is known to be right
   await log(req, 'login', `${username}${usePin ? ' (PIN)' : ''}`, user.id);
   const at = now();
-  res.json({ token: sign(user, at), user: publicUser(user, at) });
+  res.json({ token: sign(user, at), user: publicUser(await oneStore(user), at) });
 });
 
 // Inside the app, a wrong value answers 400 (401 would sign the user out).

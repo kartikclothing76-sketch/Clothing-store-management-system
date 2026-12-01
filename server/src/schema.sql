@@ -235,3 +235,36 @@ CREATE INDEX IF NOT EXISTS returns_shop_date ON returns (shop_id, created_at);
 CREATE INDEX IF NOT EXISTS return_items_return ON return_items (return_id);
 CREATE INDEX IF NOT EXISTS return_items_item ON return_items (bill_item_id);
 CREATE INDEX IF NOT EXISTS movements_date ON movements (created_at);
+
+-- ---- Daily cash counter ----
+-- Cash is counted from the day this was added (or the day the shop was added).
+ALTER TABLE shops ADD COLUMN IF NOT EXISTS cash_since TIMESTAMPTZ NOT NULL DEFAULT date_trunc('day', now());
+-- add: cash put in (not a sale); take: cash removed at day end; expense: paid out of the counter;
+-- kept: cash of sales whose bills the admin deleted, so the counter does not change.
+CREATE TABLE IF NOT EXISTS cash_entries (
+  id SERIAL PRIMARY KEY,
+  shop_id INT NOT NULL REFERENCES shops(id),
+  kind TEXT NOT NULL CHECK (kind IN ('add','take','expense','kept')),
+  amount NUMERIC(12,2) NOT NULL CHECK (amount <> 0),
+  note TEXT NOT NULL DEFAULT '',
+  created_by INT NOT NULL REFERENCES users(id),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS cash_entries_shop_date ON cash_entries (shop_id, created_at);
+-- Every change to the cash in a counter. Money in is plus, money out is minus.
+CREATE OR REPLACE VIEW cash_lines AS
+  SELECT shop_id, created_at, 'sale' AS kind, total AS amount, bill_no AS note, created_by AS user_id FROM bills WHERE payment_mode='Cash'
+  UNION ALL
+  SELECT shop_id, cancelled_at, 'cancel', -total, bill_no, cancelled_by FROM bills WHERE payment_mode='Cash' AND status='cancelled'
+  UNION ALL
+  SELECT shop_id, created_at, 'refund', -total, credit_no, created_by FROM returns WHERE refund_mode='Cash'
+  UNION ALL
+  SELECT shop_id, created_at, kind, CASE WHEN kind IN ('take','expense') THEN -amount ELSE amount END, note, created_by FROM cash_entries;
+
+-- Which monthly / yearly data files have been emailed, so each is sent once.
+CREATE TABLE IF NOT EXISTS report_mail (
+  key TEXT PRIMARY KEY,
+  attempts INT NOT NULL DEFAULT 0,
+  tried_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  sent_at TIMESTAMPTZ
+);

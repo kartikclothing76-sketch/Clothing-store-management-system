@@ -66,3 +66,9 @@ The database updates itself when the server starts. Existing bills, stock and sa
 
 Before entering real bills or salaries, upgrade the Render database and service and the Vercel plan.
 (Checked November 2026: render.com/docs/free)
+
+## Monthly and yearly data email
+Uses the same email settings (`MAIL_FROM`, `BREVO_API_KEY`). Each owner with an email saved under Settings gets an
+Excel file for the month (and year) that just ended. If no owner has an email, the admin gets it.
+The server must be awake to send it, so keep the 10-minute ping on `/api/health` running.
+

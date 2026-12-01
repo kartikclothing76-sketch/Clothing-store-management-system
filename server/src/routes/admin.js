@@ -5,6 +5,7 @@ const { q, one, tx } = require('../db');
 const { allow, adminOnly, newPin, checkPassword } = require('../auth');
 const { fail, text, int, log, isBoss, email, sendExcel } = require('../util');
 const mailer = require('../mailer');
+const { foldMain } = require('../stock');
 
 const router = express.Router();
 
@@ -24,6 +25,7 @@ const adminAdds = (req, res, next) => (req.user.role === 'admin' ? next() : fail
 
 router.post('/shops', adminAdds, async (req, res) => {
   const row = await one('INSERT INTO shops (name, address, phone, gstin) VALUES ($1,$2,$3,$4) RETURNING *', shopFields(req.body));
+  await tx((c) => foldMain(c, req.user.id));
   await log(req, 'shop.add', row.name);
   res.status(201).json(row);
 });
@@ -46,6 +48,7 @@ router.delete('/shops/:id', allow(), async (req, res) => {
     await q('UPDATE users SET active=FALSE, token_version=token_version+1 WHERE shop_id=$1', [id], c);
     await q(`UPDATE requests SET status='rejected', closed_at=now() WHERE shop_id=$1 AND status='pending'`, [id], c);
     await q('UPDATE alerts SET resolved_at=now() WHERE shop_id=$1 AND resolved_at IS NULL', [id], c);
+    await foldMain(c, req.user.id); // down to one shop: its storage takes over the main storage
     await log(req, 'shop.remove', shop.name, req.user.id, c);
   });
   res.json({ ok: true });
@@ -194,6 +197,12 @@ router.post('/admin/clear-sales', adminOnly, async (req, res) => {
   if (req.body.confirm !== 'DELETE') fail('Confirmation is required');
   const deleted = await tx(async (c) => {
     await c.query('LOCK TABLE bills, returns IN EXCLUSIVE MODE');
+    // The money is still in the counter even when its bills are deleted.
+    await q(`INSERT INTO cash_entries (shop_id, kind, amount, note, created_by, created_at)
+      SELECT l.shop_id, 'kept', SUM(l.amount), 'Cash from deleted sales', $1, s.cash_since
+      FROM cash_lines l JOIN shops s ON s.id=l.shop_id
+      WHERE l.kind IN ('sale','cancel','refund') AND l.created_at>=s.cash_since
+      GROUP BY l.shop_id, s.cash_since HAVING SUM(l.amount)<>0`, [req.user.id], c);
     await c.query('DELETE FROM return_items');
     await c.query('DELETE FROM returns');
     await c.query('DELETE FROM bill_items');

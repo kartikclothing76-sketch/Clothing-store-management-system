@@ -1,8 +1,9 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ArrowLeft, ArrowRight, Boxes, Download, Ellipsis, LayoutGrid, Package, PackageX, Search, TriangleAlert } from 'lucide-react';
 import { api, qs } from '../api';
 import rail from '../assets/rail.jpg';
 import { ProductImage } from '../product';
+import { ExportButton } from '../download';
 import { Fit, Form, Modal, DangerModal, ShopPicker, Table, dateTime, isBoss, rupees, today, useApp, useData, useShop } from '../ui';
 import './inventory.css';
 
@@ -12,10 +13,15 @@ const FILTERS = [['', 'All Products'], ['in', 'In Stock'], ['low', 'Low Stock'],
 const PAGE = 10;
 
 export default function Stock() {
-  const { user } = useApp();
-  const tabs = isBoss(user) ? ['main', 'storage', 'shop'] : user.role === 'main_storage' ? ['main', 'storage'] : ['shop', 'storage'];
-  const [place, setPlace] = useState(tabs[0]);
+  const { user, shops } = useApp();
+  // With one shop there is no separate main storage: its goods are in the shop storage.
+  const single = user.storekeeper || (isBoss(user) && shops.length === 1);
+  const tabs = isBoss(user) ? (single ? ['storage', 'shop'] : ['main', 'storage', 'shop'])
+    : user.role === 'main_storage' ? ['main', 'storage'] : user.storekeeper ? ['storage', 'shop'] : ['shop', 'storage'];
+  const [chosen, setPlace] = useState('');
+  const place = tabs.includes(chosen) ? chosen : tabs[0];
   const [shop, setShop] = useShop();
+  useEffect(() => { if (single && !shop && shops.length === 1) setShop(String(shops[0].id)); }, [single, shop, shops]);
   const ready = place === 'main' || shop;
   return (
     <div className="inventory">
@@ -28,7 +34,7 @@ export default function Stock() {
         <div className="tabs">{tabs.map((t) => <button key={t} className={t === place ? 'on' : ''} onClick={() => setPlace(t)}>{PLACES[t]}</button>)}</div>
         {place !== 'main' && <ShopPicker value={shop} onChange={setShop} />}
       </div>
-      {ready ? <Place key={`${place}-${shop}`} place={place} shop={place === 'main' ? '' : shop} /> : <p className="muted">Select a shop to see its stock.</p>}
+      {ready ? <Place key={`${place}-${shop}`} place={place} single={single} shop={place === 'main' ? '' : shop} /> : <p className="muted">Select a shop to see its stock.</p>}
     </div>
   );
 }
@@ -73,7 +79,7 @@ function Pager({ page, pages, onPage }) {
   );
 }
 
-function Place({ place, shop }) {
+function Place({ place, shop, single }) {
   const { user, shops, toast } = useApp();
   const query = qs({ location: place, shop_id: shop });
   const stock = useData(`/stock${query}`);
@@ -88,7 +94,8 @@ function Place({ place, shop }) {
   const boss = isBoss(user);
 
   const can = {
-    receive: place === 'main' && (boss || user.role === 'main_storage'),
+    // With one shop the supplier's goods are received straight into the shop storage.
+    receive: single ? place === 'storage' && (boss || user.storekeeper) : place === 'main' && (boss || user.role === 'main_storage'),
     send: (place === 'main' && (boss || user.role === 'main_storage')) || (place === 'storage' && (boss || user.role === 'shop_storage')),
     adjust: boss || (place === 'main' && user.role === 'main_storage') || (place === 'storage' && user.role === 'shop_storage'),
     request: place === 'shop' && (boss || user.role === 'shopkeeper'),
@@ -199,6 +206,7 @@ function Place({ place, shop }) {
       <section>
         <div className="bar">
           <h2>Recent movements</h2>
+          <ExportButton url={`/export/movements${query}`} />
           {user.role === 'admin' && <button className="ghost danger" onClick={() => setClearing(true)}>Clear all movements</button>}
         </div>
         <Table rows={history.data} error={history.error} columns={[

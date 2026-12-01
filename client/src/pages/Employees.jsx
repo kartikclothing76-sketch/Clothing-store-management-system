@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { api, qs } from '../api';
 import { PageHead, Form, Modal, ShopPicker, Table, rupees, today, useAction, useApp, useData, useShop } from '../ui';
+import { ExportButton } from '../download';
 
 const FIELDS = [
   { name: 'code', label: 'Employee code', required: true },
@@ -39,6 +40,7 @@ export default function Employees() {
         <ShopPicker value={shop} onChange={setShop} all />
         <button disabled={!shop} onClick={() => setModal({ type: 'add' })}>Add employee</button>
         <button disabled={!shop} onClick={() => setModal({ type: 'bulk' })}>Bulk add from Excel</button>
+        <ExportButton url={`/export/employees${qs({ shop_id: shop })}`} />
         {!shop && <span className="muted">Select a shop to add employees.</span>}
       </div>
       <Table rows={list.data} error={list.error} empty="No employees yet." columns={[

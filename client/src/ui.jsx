@@ -1,6 +1,6 @@
 import { Fragment, createContext, useCallback, useContext, useEffect, useState, useLayoutEffect, useRef } from 'react';
 import { NavLink } from 'react-router-dom';
-import { BarChart3, Boxes, ClipboardList, FilePlus2, Headset, Package, ReceiptText, ScrollText, Settings, Store, UserCog, Users, Wallet } from 'lucide-react';
+import { Banknote, BarChart3, Boxes, ClipboardList, FilePlus2, Headset, Package, ReceiptText, ScrollText, Settings, Store, UserCog, Users, Wallet } from 'lucide-react';
 import rail from './assets/rail.jpg';
 import { api, cache } from './api';
 
@@ -179,6 +179,7 @@ export function Logo() {
 }
 
 const HEADS = {
+  'Cash counter': [Banknote, 'Cash in the drawer, day by day.'],
   'New bill': [FilePlus2, 'Pick items, apply a discount and generate a GST bill.'],
   'Bills & invoices': [ReceiptText, 'Find, reprint or save any saved bill.'],
   'Sales reports': [BarChart3, 'Daily, weekly, monthly and yearly sales.'],
