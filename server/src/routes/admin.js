@@ -178,16 +178,16 @@ router.post('/email-test', allow(), async (req, res) => {
 router.get('/admin/sales-backup', adminOnly, async (req, res) => {
   const rows = await q(`
     SELECT b.bill_no AS doc, 'Invoice' AS type, b.status, b.created_at, b.shop_name, b.shop_gstin, b.customer_name, b.customer_phone,
-      b.payment_mode, i.name, i.hsn, i.qty, i.price, i.gst_rate, i.taxable, i.cgst, i.sgst, i.igst, i.total
+      b.payment_mode, i.name, i.combo, i.hsn, i.qty, i.price, i.gst_rate, i.taxable, i.cgst, i.sgst, i.igst, i.total
     FROM bills b JOIN bill_items i ON i.bill_id=b.id
     UNION ALL
     SELECT r.credit_no, 'Credit note', b.bill_no, r.created_at, b.shop_name, b.shop_gstin, b.customer_name, b.customer_phone,
-      r.refund_mode, i.name, i.hsn, ri.qty, i.price, i.gst_rate, -ri.taxable, -ri.cgst, -ri.sgst, -ri.igst, -ri.total
+      r.refund_mode, i.name, i.combo, i.hsn, ri.qty, i.price, i.gst_rate, -ri.taxable, -ri.cgst, -ri.sgst, -ri.igst, -ri.total
     FROM returns r JOIN bills b ON b.id=r.bill_id JOIN return_items ri ON ri.return_id=r.id JOIN bill_items i ON i.id=ri.bill_item_id
     ORDER BY created_at, doc`);
   await log(req, 'sales.backup', `${rows.length} lines`);
   const columns = [['Document no', 'doc'], ['Type', 'type', 12], ['Status / against bill', 'status', 20], ['Date', 'date', 22], ['Shop', 'shop_name'], ['GSTIN', 'shop_gstin'],
-    ['Customer', 'customer_name'], ['Phone', 'customer_phone', 14], ['Payment', 'payment_mode', 10], ['Item', 'name'], ['HSN', 'hsn', 8], ['Qty', 'qty', 6],
+    ['Customer', 'customer_name'], ['Phone', 'customer_phone', 14], ['Payment', 'payment_mode', 10], ['Item', 'name'], ['Combo', 'combo'], ['HSN', 'hsn', 8], ['Qty', 'qty', 6],
     ['MRP', 'price', 10], ['GST %', 'gst_rate', 7], ['Taxable', 'taxable', 12], ['CGST', 'cgst', 10], ['SGST', 'sgst', 10], ['IGST', 'igst', 10], ['Total', 'total', 12]];
   await sendExcel(res, 'all-sales-backup.xlsx', columns,
     rows.map((r) => ({ ...r, date: r.created_at.toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }) })));

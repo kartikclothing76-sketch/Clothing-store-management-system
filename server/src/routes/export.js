@@ -18,9 +18,12 @@ const ownShop = (req) => shopScope(req.user, req.query.shop_id, { required: fals
 router.get('/export/products', allow('shopkeeper', 'main_storage'), async (req, res) => {
   const products = await q(`SELECT c.name AS category, c.hsn, p.name, p.size, p.price, p.barcode FROM products p JOIN categories c ON c.id=p.category_id
     WHERE p.active ORDER BY c.name, p.name, p.size`);
+  const combos = await q(`SELECT cb.name AS combo, cb.price, p.name, p.size, ci.qty FROM combos cb JOIN combo_items ci ON ci.combo_id=cb.id
+    JOIN products p ON p.id=ci.product_id WHERE cb.active ORDER BY cb.name, p.name`);
   await send(res, 'products', [
     { name: 'Products', columns: col(['Category|category', 'Product|name|28', 'Size|size|8', 'MRP|price|10', 'Barcode|barcode', 'HSN|hsn|8']), rows: products },
     { name: 'Categories', columns: col(['Category|name|24', 'HSN|hsn|8']), rows: await q('SELECT name, hsn FROM categories WHERE active ORDER BY name') },
+    { name: 'Combos', columns: col(['Combo|combo|28', 'Combo price|price|14', 'Product|name|28', 'Size|size|8', 'Qty|qty|6']), rows: combos },
   ]);
 });
 

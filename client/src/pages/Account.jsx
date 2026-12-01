@@ -147,7 +147,8 @@ export function Help() {
   const is = (...roles) => boss || roles.includes(user.role);
   const topics = [
     user.role === 'admin' && ['Set up a new shop', 'Open Users & shops → Shops → Add shop, then add its shop keeper and storage manager under Users.'],
-    is('shopkeeper') && ['Make a bill', 'Open New bill, add items, enter discount and payment mode, then Generate bill. Print it or save it as PDF.'],
+    is('shopkeeper') && ['Make a bill', 'Open New bill, add items or combos, enter discount and payment mode, then Save bill. To print it later, press Open bill.'],
+    boss && ['Make a combo', 'Open Categories & products → Combos → Add combo, choose the items and one price.'],
     is('shopkeeper') && ['Fix a wrong bill', 'Open the bill. On the same day use Cancel bill; later use Return items, which creates a credit note.'],
     is('shopkeeper') && ['Scan barcodes', 'On New bill, scan with a USB or Bluetooth scanner, or press Camera. Print labels under Categories & products.'],
     is('shopkeeper') && ['Reprint a bill', 'Open Bill / Invoice and search by bill number, customer name or phone.'],

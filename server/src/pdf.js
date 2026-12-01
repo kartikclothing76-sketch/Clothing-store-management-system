@@ -3,6 +3,8 @@ const PDFDocument = require('pdfkit');
 const rs = (n) => Number(n).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const when = (d) => new Date(d).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' });
 
+const label = (i) => (i.combo ? `${i.name} (Combo: ${i.combo})` : i.name);
+
 // The built-in PDF fonts have no rupee sign or Indian scripts, so amounts are labelled "Rs".
 function a4(bill, items) {
   const doc = new PDFDocument({ size: 'A4', margin: 36 });
@@ -31,7 +33,7 @@ function a4(bill, items) {
     doc.y = y + h;
   };
   row(cols.map((c) => c[0]), true);
-  items.forEach((i) => row([i.name, i.hsn, i.qty, rs(i.price), rs(i.discount), rs(i.taxable), i.gst_rate, rs(i.cgst + i.sgst + i.igst), rs(i.total)]));
+  items.forEach((i) => row([label(i), i.hsn, i.qty, rs(i.price), rs(i.discount), rs(i.taxable), i.gst_rate, rs(i.cgst + i.sgst + i.igst), rs(i.total)]));
 
   if (doc.y > 700) doc.addPage();
   doc.moveDown().font('Helvetica').fontSize(10);
@@ -49,7 +51,7 @@ function a4(bill, items) {
 
 function thermal(bill, items) {
   const width = 226.77, m = 10, w = width - 2 * m; // 80 mm roll
-  const doc = new PDFDocument({ size: [width, 420 + items.length * 40], margin: m });
+  const doc = new PDFDocument({ size: [width, 420 + items.length * 52], margin: m });
   const center = (s, bold, size = 8) => doc.font(bold ? 'Courier-Bold' : 'Courier').fontSize(size).text(s, m, doc.y, { width: w, align: 'center' });
   const pair = (a, b, bold) => {
     const y = doc.y;
@@ -67,7 +69,7 @@ function thermal(bill, items) {
   if (bill.supply_state) { center(`Deliver to: ${bill.delivery_address}`); center(`Place of supply: ${bill.supply_state_name} (${bill.supply_state})`); }
   rule();
   items.forEach((i) => {
-    doc.font('Courier').fontSize(8).text(`${i.name} [${i.hsn}]`, m, doc.y, { width: w });
+    doc.font('Courier').fontSize(8).text(`${label(i)} [${i.hsn}]`, m, doc.y, { width: w });
     pair(`${i.qty} x ${rs(i.price)} GST ${i.gst_rate}%`, rs(i.total));
   });
   rule();

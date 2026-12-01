@@ -10,7 +10,7 @@ process.env.JWT_SECRET = 'test-secret-test-secret-test-secret-123';
 const bcrypt = require('bcryptjs');
 const { pool, q, migrate } = require('../src/db');
 const app = require('../src/app');
-const { lineAmounts, financialYear, returnAmounts } = require('../src/billing');
+const { splitCombo, lineAmounts, financialYear, returnAmounts } = require('../src/billing');
 const { deductions, cappedPfWage } = require('../src/payroll');
 const { ean13 } = require('../src/barcode');
 const mailer = require('../src/mailer');
@@ -546,6 +546,47 @@ test('cash counter: sales, refunds, added cash, expenses and day-end take carry 
   await book.xlsx.load(await call('keeper', 'GET', '/cash?format=xlsx'));
   assert.deepEqual(book.worksheets.map((w) => w.name), ['Days', 'Entries']);
   await call('keeper', 'POST', '/bills', { payment_mode: 'Cash', items: [{ product_id: ids.shirt, qty: 1 }] });
+});
+
+test('a combo is sold for one price and takes each product out of stock', async () => {
+  assert.deepEqual(splitCombo(100000, [89900, 149900]).reduce((a, b) => a + b), 100000);
+  assert.deepEqual(splitCombo(100, [100, 100, 100]), [34, 33, 33]);
+  const cat = await call('admin', 'POST', '/categories', { name: 'Combo test' });
+  const a = await call('admin', 'POST', '/products', { category_id: cat.id, name: 'Combo Shirt', price: 1000 });
+  const b = await call('admin', 'POST', '/products', { category_id: cat.id, name: 'Combo Jeans', price: 2000 });
+  for (const p of [a, b]) await call('admin', 'POST', '/stock/adjust', { location: 'shop', shop_id: ids.shop, product_id: p.id, delta: 10, note: 'test' });
+  const left = async (id) => (await call('admin', 'GET', `/stock?location=shop&shop_id=${ids.shop}`)).find((r) => r.product_id === id).qty;
+  const body = { name: 'Festive set', price: 2500, items: [{ product_id: a.id, qty: 2 }, { product_id: b.id, qty: 1 }] };
+  await call('keeper', 'POST', '/combos', body, 403);
+  await call('owner', 'POST', '/combos', { ...body, price: 4001 }, 400);
+  await call('owner', 'POST', '/combos', { ...body, items: [{ product_id: a.id, qty: 1 }] }, 400);
+  const combo = await call('owner', 'POST', '/combos', body);
+  await call('owner', 'POST', '/combos', body, 409);
+  assert.equal((await call('keeper', 'GET', '/combos'))[0].items.length, 2);
+
+  const saved = await call('keeper', 'POST', '/bills', { payment_mode: 'UPI', combos: [{ combo_id: combo.id, qty: 2 }], items: [{ product_id: a.id, qty: 1 }] });
+  assert.match(saved.bill_no, /^S/);
+  assert.deepEqual([await left(a.id), await left(b.id)], [5, 8]);
+  const bill = await call('keeper', 'GET', `/bills/${saved.id}`);
+  assert.equal(bill.total, 6000);
+  assert.deepEqual(bill.items.map((i) => [i.combo, i.qty, i.total]), [['', 1, 1000], ['Festive set', 4, 2500], ['Festive set', 2, 2500]]);
+  assert.equal(bill.discount, 3000);
+  await call('keeper', 'GET', `/bills/${saved.id}/pdf`);
+
+  // Returning one piece of a combo gives back that piece's share.
+  const piece = bill.items[2];
+  await call('keeper', 'POST', `/bills/${saved.id}/returns`, { reason: 'size', refund_mode: 'UPI', items: [{ bill_item_id: piece.id, qty: 1 }] });
+  assert.equal(await left(b.id), 9);
+  assert.equal((await call('keeper', 'GET', `/bills/${saved.id}`)).returns[0].total, 1250);
+
+  // Not enough of one item: nothing is saved or taken.
+  await call('keeper', 'POST', '/bills', { payment_mode: 'UPI', combos: [{ combo_id: combo.id, qty: 3 }] }, 409);
+  assert.deepEqual([await left(a.id), await left(b.id)], [5, 9]);
+
+  // Removing a product removes the combos that need it.
+  for (const p of [a, b]) await call('admin', 'POST', '/stock/adjust', { location: 'shop', shop_id: ids.shop, product_id: p.id, delta: -(await left(p.id)), note: 'test' });
+  await call('admin', 'DELETE', `/products/${b.id}`);
+  assert.deepEqual(await call('keeper', 'GET', '/combos'), []);
 });
 
 test('every list exports, with the same limits as the screens', async () => {

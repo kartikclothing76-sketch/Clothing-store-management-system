@@ -276,3 +276,4 @@ nav::-webkit-scrollbar { display:none; }
 }
 .killswitch { border-color:#ffc9c9; } .killswitch h2 { color:#c92a2a; }
 .destroy .form button { background:#c92a2a; }
+.comboline { display:grid; grid-template-columns:minmax(0,1fr) 76px; gap:8px; } .comboline label { min-width:0; } .comboline select, .comboline input { width:100%; min-width:0; }

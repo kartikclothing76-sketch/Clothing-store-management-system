@@ -30,6 +30,7 @@ router.delete('/categories/:id', allow('shopkeeper'), async (req, res) => {
     if (n > 0) fail(`${n} pieces of ${cat.name} are still in stock, so it cannot be removed`, 409);
     await q('UPDATE categories SET active=FALSE WHERE id=$1', [id], c);
     await q('UPDATE products SET active=FALSE WHERE category_id=$1', [id], c);
+    await dropCombos(c, 'p.category_id', id);
     await q(`UPDATE requests SET status='rejected', closed_at=now() WHERE status='pending' AND product_id IN (SELECT id FROM products WHERE category_id=$1)`, [id], c);
     await q('UPDATE alerts SET resolved_at=now() WHERE category_id=$1 AND resolved_at IS NULL', [id], c);
     await log(req, 'category.remove', cat.name, req.user.id, c);
@@ -106,9 +107,49 @@ router.delete('/products/:id', allow(), async (req, res) => {
     const n = await stockOf(c, 'p.id', id);
     if (n > 0) fail(`${n} pieces are still in stock, so it cannot be removed`, 409);
     await q('UPDATE products SET active=FALSE WHERE id=$1', [id], c);
+    await dropCombos(c, 'p.id', id);
     await q(`UPDATE requests SET status='rejected', closed_at=now() WHERE status='pending' AND product_id=$1`, [id], c);
     await log(req, 'product.remove', `${p.name} ${p.size}`, req.user.id, c);
   });
+  res.json({ ok: true });
+});
+
+// ---- Combos ----
+const dropCombos = (c, where, id) => q(
+  `UPDATE combos SET active=FALSE WHERE id IN (SELECT ci.combo_id FROM combo_items ci JOIN products p ON p.id=ci.product_id WHERE ${where}=$1)`, [id], c);
+
+router.get('/combos', async (req, res) => {
+  res.json(await q(`SELECT cb.id, cb.name, cb.price,
+      json_agg(json_build_object('product_id', p.id, 'qty', ci.qty, 'name', p.name, 'size', p.size, 'price', p.price) ORDER BY p.id) AS items
+    FROM combos cb JOIN combo_items ci ON ci.combo_id=cb.id JOIN products p ON p.id=ci.product_id
+    WHERE cb.active GROUP BY cb.id ORDER BY cb.name`));
+});
+// A combo sets a selling price, so only an owner or admin makes one.
+router.post('/combos', allow(), async (req, res) => {
+  const name = text(req.body.name, 'Combo name', { max: 60 });
+  const price = money(req.body.price, 'Combo price', { min: 1 });
+  const wanted = new Map();
+  for (const i of Array.isArray(req.body.items) ? req.body.items : []) {
+    const id = int(i.product_id, 'Product');
+    wanted.set(id, (wanted.get(id) || 0) + int(i.qty, 'Quantity', { max: 20 }));
+  }
+  const pieces = [...wanted.values()].reduce((t, n) => t + n, 0);
+  if (pieces < 2 || pieces > 20) fail('A combo needs 2 to 20 pieces');
+  const id = await tx(async (c) => {
+    let full = 0;
+    for (const [productId, qty] of wanted) full += Math.round((await S.activeProduct(c, productId)).price * 100) * qty;
+    if (Math.round(price * 100) > full) fail(`The combo price cannot be more than the items' total of ₹${(full / 100).toFixed(2)}`);
+    const combo = await one('INSERT INTO combos (name, price) VALUES ($1,$2) RETURNING id', [name, price], c);
+    for (const [productId, qty] of wanted) await q('INSERT INTO combo_items (combo_id, product_id, qty) VALUES ($1,$2,$3)', [combo.id, productId, qty], c);
+    await log(req, 'combo.add', `${name} ${price}`, req.user.id, c);
+    return combo.id;
+  });
+  res.status(201).json({ id });
+});
+router.delete('/combos/:id', allow(), async (req, res) => {
+  const row = await one('UPDATE combos SET active=FALSE WHERE id=$1 AND active RETURNING name', [int(req.params.id, 'Combo')]);
+  if (!row) fail('Combo not found', 404);
+  await log(req, 'combo.remove', row.name);
   res.json({ ok: true });
 });
 

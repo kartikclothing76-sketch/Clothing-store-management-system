@@ -4,7 +4,7 @@ const { q, one, tx } = require('../db');
 const { allow } = require('../auth');
 const { fail, text, int, money, date, today, shopScope, actorName, log, sendExcel } = require('../util');
 const S = require('../stock');
-const { lineAmounts, financialYear, returnAmounts } = require('../billing');
+const { splitCombo, lineAmounts, financialYear, returnAmounts } = require('../billing');
 const { STATES } = require('../states');
 const pdf = require('../pdf');
 
@@ -19,12 +19,19 @@ router.post('/bills', sales, async (req, res) => {
   const percent = money(b.discount_percent || 0, 'Discount');
   if (percent > 90) fail('Discount cannot be more than 90%');
   if (!['Cash', 'UPI', 'Card'].includes(b.payment_mode)) fail('Choose a payment mode');
-  if (!Array.isArray(b.items) || !b.items.length || b.items.length > 100) fail('Add between 1 and 100 items');
-  const wanted = new Map();
-  for (const i of b.items) {
-    const id = int(i.product_id, 'Product');
-    wanted.set(id, (wanted.get(id) || 0) + int(i.qty, 'Quantity', { max: 1000 }));
-  }
+  const items = b.items ?? [];
+  const sets = b.combos ?? [];
+  if (!Array.isArray(items) || !Array.isArray(sets) || !(items.length + sets.length) || items.length + sets.length > 100) fail('Add between 1 and 100 items');
+  const tally = (list, key, label) => {
+    const wanted = new Map();
+    for (const i of list) {
+      const id = int(i[key], label);
+      wanted.set(id, (wanted.get(id) || 0) + int(i.qty, 'Quantity', { max: 1000 }));
+    }
+    return wanted;
+  };
+  const wanted = tally(items, 'product_id', 'Product');
+  const wantedCombos = tally(sets, 'combo_id', 'Combo');
   const customer = [text(b.customer_name, 'Customer name', { required: false, max: 80 }), text(b.customer_phone, 'Customer phone', { required: false, max: 15 })];
 
   // IGST applies only when the goods are delivered to another state.
@@ -33,17 +40,32 @@ router.post('/bills', sales, async (req, res) => {
   const address = supplyState ? text(b.delivery_address, 'Delivery address', { max: 200 }) : '';
   if (supplyState && !customer[0]) fail('Customer name is required for delivery to another state');
 
-  const billId = await tx(async (c) => {
+  const saved = await tx(async (c) => {
     const shop = await S.activeShop(c, shopId);
     if (supplyState && !shop.gstin) fail('Add the shop GSTIN (Shops page) before billing a delivery to another state');
     // Delivery inside the shop's own state is an ordinary CGST + SGST sale.
     const interstate = Boolean(supplyState) && supplyState !== shop.gstin.slice(0, 2);
     await S.lock(c, [['shop', shopId]]);
     const lines = [];
-    for (const [productId, qty] of wanted) {
-      const p = await S.activeProduct(c, productId);
-      const a = lineAmounts(p.price, qty, percent);
-      lines.push({ p, qty, ...a, igst: 0, ...(interstate && { igst: a.cgst + a.sgst, cgst: 0, sgst: 0 }) });
+    const line = (p, qty, off = 0, combo = '') => {
+      const a = lineAmounts(p.price, qty, percent, off);
+      lines.push({ p, qty, combo, ...a, igst: 0, ...(interstate && { igst: a.cgst + a.sgst, cgst: 0, sgst: 0 }) });
+    };
+    for (const [productId, qty] of wanted) line(await S.activeProduct(c, productId), qty);
+    // A combo is billed as its separate products, so each one leaves stock and can be returned.
+    for (const [comboId, count] of wantedCombos) {
+      const combo = await one('SELECT * FROM combos WHERE id=$1 AND active FOR SHARE', [comboId], c);
+      if (!combo) fail('Combo not found', 404);
+      const parts = [];
+      for (const i of await q('SELECT product_id, qty FROM combo_items WHERE combo_id=$1 ORDER BY product_id', [comboId], c)) {
+        const p = await S.activeProduct(c, i.product_id);
+        const qty = i.qty * count;
+        parts.push({ p, qty, value: Math.round(p.price * 100) * qty });
+      }
+      const price = Math.round(combo.price * 100) * count;
+      if (price > parts.reduce((t, x) => t + x.value, 0)) fail(`Combo "${combo.name}" now costs more than its items. Create it again with a lower price.`, 409);
+      const shares = splitCombo(price, parts.map((x) => x.value));
+      parts.forEach((x, i) => line(x.p, x.qty, x.value - shares[i], combo.name));
     }
     const sum = (k) => lines.reduce((t, l) => t + l[k], 0) / 100;
     const fy = financialYear(today());
@@ -59,17 +81,17 @@ router.post('/bills', sales, async (req, res) => {
         sum('discount'), sum('taxable'), sum('cgst'), sum('sgst'), sum('total'), req.user.id,
         interstate ? supplyState : '', interstate ? address : '', sum('igst')], c);
     for (const l of lines) {
-      await q(`INSERT INTO bill_items (bill_id, product_id, name, category, hsn, qty, price, gst_rate, discount, taxable, cgst, sgst, total, igst)
-               VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
+      await q(`INSERT INTO bill_items (bill_id, product_id, name, category, hsn, qty, price, gst_rate, discount, taxable, cgst, sgst, total, igst, combo)
+               VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)`,
         [bill.id, l.p.id, `${l.p.name} ${l.p.size}`.trim(), l.p.category, l.p.hsn, l.qty, l.p.price, l.rate,
-          l.discount / 100, l.taxable / 100, l.cgst / 100, l.sgst / 100, l.total / 100, l.igst / 100], c);
+          l.discount / 100, l.taxable / 100, l.cgst / 100, l.sgst / 100, l.total / 100, l.igst / 100, l.combo], c);
       await S.change(c, 'shop', shopId, l.p.id, -l.qty);
       await S.record(c, { productId: l.p.id, qty: l.qty, kind: 'sale', from: ['shop', shopId], note: billNo, userId: req.user.id });
     }
     await log(req, 'bill.create', billNo, req.user.id, c);
-    return bill.id;
+    return { id: bill.id, bill_no: billNo };
   });
-  res.status(201).json({ id: billId });
+  res.status(201).json(saved);
 });
 
 router.get('/bills', sales, async (req, res) => {
@@ -198,7 +220,7 @@ router.get('/returns/:id', sales, async (req, res) => {
     FROM returns r JOIN bills b ON b.id=r.bill_id WHERE r.id=$1`, [int(req.params.id, 'Return')]);
   if (!ret) fail('Credit note not found', 404);
   shopScope(req.user, ret.shop_id);
-  const items = await q(`SELECT ri.*, i.name, i.hsn, i.gst_rate, i.price FROM return_items ri
+  const items = await q(`SELECT ri.*, i.name, i.combo, i.hsn, i.gst_rate, i.price FROM return_items ri
     JOIN bill_items i ON i.id=ri.bill_item_id WHERE ri.return_id=$1 ORDER BY ri.id`, [ret.id]);
   res.json({ ...ret, supply_state_name: STATES[ret.supply_state] || '', items });
 });

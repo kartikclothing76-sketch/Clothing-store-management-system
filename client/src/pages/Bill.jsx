@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { useState } from 'react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api } from '../api';
 import { Fit, Form, Modal, Table, dateTime, rupees, today, useAction, useApp, useData } from '../ui';
 
@@ -10,14 +10,6 @@ export default function Bill() {
   const [format, setFormat] = useState('a4');
   const [modal, setModal] = useState(null);
   const [run, busy] = useAction();
-  // "Save & print" on the billing screen arrives here with ?print=1.
-  const [params, setParams] = useSearchParams();
-  const wantsPrint = params.get('print') === '1' && Boolean(bill);
-  useEffect(() => {
-    if (!wantsPrint) return undefined;
-    const t = setTimeout(() => { setParams({}, { replace: true }); setTimeout(() => window.print(), 50); }, 300);
-    return () => clearTimeout(t);
-  }, [wantsPrint, setParams]);
   if (error) return <p className="error">{error}</p>;
   if (!bill) return <p className="muted">Loading…</p>;
   const thermal = format === 'thermal';
@@ -62,8 +54,8 @@ export default function Bill() {
           </thead>
           <tbody>
             {bill.items.map((i) => (thermal
-              ? <tr key={i.id}><td>{i.name}<br /><small>HSN {i.hsn || '—'} · GST {i.gst_rate}%</small></td><td>{i.qty} × {i.price}</td><td>{i.total.toFixed(2)}</td></tr>
-              : <tr key={i.id}><td>{i.name}</td><td>{i.hsn}</td><td>{i.qty}</td><td>{i.price.toFixed(2)}</td><td>{i.discount.toFixed(2)}</td><td>{i.taxable.toFixed(2)}</td><td>{i.gst_rate}</td>
+              ? <tr key={i.id}><td>{i.name}{i.combo && <><br /><small>Combo: {i.combo}</small></>}<br /><small>HSN {i.hsn || '—'} · GST {i.gst_rate}%</small></td><td>{i.qty} × {i.price}</td><td>{i.total.toFixed(2)}</td></tr>
+              : <tr key={i.id}><td>{i.name}{i.combo && <><br /><small>Combo: {i.combo}</small></>}</td><td>{i.hsn}</td><td>{i.qty}</td><td>{i.price.toFixed(2)}</td><td>{i.discount.toFixed(2)}</td><td>{i.taxable.toFixed(2)}</td><td>{i.gst_rate}</td>
                 {inter ? <td>{i.igst.toFixed(2)}</td> : <><td>{i.cgst.toFixed(2)}</td><td>{i.sgst.toFixed(2)}</td></>}<td>{i.total.toFixed(2)}</td></tr>))}
           </tbody>
         </table>
@@ -123,7 +115,7 @@ function ReturnForm({ bill, onClose }) {
       <form className="form" onSubmit={submit}>
         {items.map((i) => (
           <div className="returnline" key={i.id}>
-            <span><b>{i.name}</b><small>{i.qty - i.returned_qty} of {i.qty} can be returned</small></span>
+            <span><b>{i.name}</b><small>{i.combo && `Combo: ${i.combo} · `}{i.qty - i.returned_qty} of {i.qty} can be returned</small></span>
             <input type="number" min="0" max={i.qty - i.returned_qty} placeholder="0" aria-label={`Return quantity of ${i.name}`}
               value={lines[i.id]?.qty ?? ''} onChange={(e) => set(i.id, { qty: e.target.value })} />
             <label className="check"><input type="checkbox" checked={lines[i.id]?.restock ?? true} onChange={(e) => set(i.id, { restock: e.target.checked })} />Put back in stock</label>

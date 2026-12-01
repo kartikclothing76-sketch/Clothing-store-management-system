@@ -73,7 +73,7 @@ async function sheets({ from, to }, viewer) {
   const money = ['Discount|discount', 'Taxable|taxable', 'CGST|cgst', 'SGST|sgst', 'IGST|igst', 'Total|total'];
   return [
     { name: 'Bills', columns: col(['Bill no|bill_no|20', 'Date|at|22', 'Shop|shop_name', 'Customer|customer_name', 'Phone|customer_phone', 'Payment|payment_mode|10', 'Status|status|10', ...money, 'By|user_name']), rows: dated(bills) },
-    { name: 'Bill items', columns: col(['Bill no|bill_no|20', 'Date|at|22', 'Shop|shop_name', 'Status|status|10', 'Item|name|24', 'Category|category', 'HSN|hsn|8', 'Qty|qty|6', 'MRP|price', 'GST %|gst_rate|7', ...money]), rows: dated(items) },
+    { name: 'Bill items', columns: col(['Bill no|bill_no|20', 'Date|at|22', 'Shop|shop_name', 'Status|status|10', 'Item|name|24', 'Combo|combo|20', 'Category|category', 'HSN|hsn|8', 'Qty|qty|6', 'MRP|price', 'GST %|gst_rate|7', ...money]), rows: dated(items) },
     { name: 'Credit notes', columns: col(['Credit note|credit_no|20', 'Date|at|22', 'Against bill|bill_no|20', 'Shop|shop_name', 'Refund by|refund_mode', 'Reason|reason|30', ...money, 'By|user_name']), rows: dated(returns) },
     { name: 'Cash counter', columns: col(['Shop|shop', 'Date|date|12', 'Opening|opening', 'Cash sales|sale', 'Cancelled bills|cancel', 'Refunds|refund', 'Added|add', 'Expenses|expense', 'Taken out|take', 'From deleted bills|kept', 'Closing|closing']), rows: cash },
     { name: 'Cash entries', columns: col(['Shop|shop', 'Date|at|22', 'Type|type|22', 'Amount|amount', 'Details|note|40', 'By|user_name']), rows: entries },

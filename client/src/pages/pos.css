@@ -70,3 +70,5 @@
   .tiles { grid-template-columns:repeat(2,minmax(0,1fr)); }
 }
 @media print { .pos { display:none; } }
+.tile .inside { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; line-height:1.3; }
+.item .name small { overflow-wrap:anywhere; }

@@ -268,3 +268,20 @@ CREATE TABLE IF NOT EXISTS report_mail (
   tried_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   sent_at TIMESTAMPTZ
 );
+
+-- ---- Combos: several products sold together for one price. Stock is always kept per product. ----
+CREATE TABLE IF NOT EXISTS combos (
+  id SERIAL PRIMARY KEY,
+  name TEXT NOT NULL,
+  price NUMERIC(10,2) NOT NULL CHECK (price > 0),
+  active BOOLEAN NOT NULL DEFAULT TRUE
+);
+CREATE UNIQUE INDEX IF NOT EXISTS combos_name ON combos (lower(name)) WHERE active;
+CREATE TABLE IF NOT EXISTS combo_items (
+  combo_id INT NOT NULL REFERENCES combos(id) ON DELETE CASCADE,
+  product_id INT NOT NULL REFERENCES products(id),
+  qty INT NOT NULL CHECK (qty > 0),
+  PRIMARY KEY (combo_id, product_id)
+);
+-- The combo a bill line was sold in, if any.
+ALTER TABLE bill_items ADD COLUMN IF NOT EXISTS combo TEXT NOT NULL DEFAULT '';

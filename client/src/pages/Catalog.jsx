@@ -4,6 +4,7 @@ import { CameraScanner, Labels } from '../barcode';
 import { ProductImage, shrinkPhoto } from '../product';
 import { PageHead, Form, Modal, Table, isBoss, rupees, useAction, useApp, useData } from '../ui';
 import { ExportButton } from '../download';
+import Combos from '../combos';
 
 export default function Catalog() {
   const { user, toast } = useApp();
@@ -28,6 +29,7 @@ export default function Catalog() {
           ['', (c) => canCategory && <button className="ghost" onClick={() => remove(`/categories/${c.id}`, `${c.name} and its products`)}>Remove</button>],
         ]} />
       </section>
+      <Combos key={products.data?.length} products={products.data || []} />
       <section>
         <div className="bar"><h2>Products</h2><button className="ghost" disabled={!products.data?.length} onClick={() => setModal({ type: 'labels', products: products.data })}>Print all labels</button>
           {canProduct && <button onClick={() => { setCode(''); setModal({ type: 'product' }); }}>Add product</button>}</div>
