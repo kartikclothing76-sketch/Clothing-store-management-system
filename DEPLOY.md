@@ -19,7 +19,7 @@
 2. New → **Blueprint** → choose the `clothing-store` repository. Render reads `render.yaml`.
 3. When asked for `ADMIN_PASSWORD`, enter a strong password (8+ characters). Apply.
 4. Wait until the service is Live, then copy its URL from the service page.
-5. Open `<that URL>/api/health`. You should see `{"ok":true}`.
+5. Open `<that URL>/api/health`. You should see `{"ok":true,"up_minutes":0}`.
 
 ## 3. Point the website at the API
 In `client/vercel.json`, replace `https://clothing-store-api.onrender.com` with your URL from step 2
@@ -71,4 +71,10 @@ Before entering real bills or salaries, upgrade the Render database and service 
 Uses the same email settings (`MAIL_FROM`, `BREVO_API_KEY`). Each owner with an email saved under Settings gets an
 Excel file for the month (and year) that just ended. If no owner has an email, the admin gets it.
 The server must be awake to send it, so keep the 10-minute ping on `/api/health` running.
+
+## Sleeping server and database
+- **Server (Render free):** stops after 15 minutes without visitors. It now visits itself every 10 minutes; keep the
+  cron-job.org ping too. To check, open `/api/health` after a quiet half hour: `up_minutes` above 15 means it never slept.
+- **Database (Neon free):** rests after 5 quiet minutes and wakes by itself. Leave it so: the free plan has 100 compute
+  hours a month. Do not ping anything that reads the database.
 

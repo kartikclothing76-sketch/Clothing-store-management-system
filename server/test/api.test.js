@@ -589,6 +589,25 @@ test('a combo is sold for one price and takes each product out of stock', async 
   assert.deepEqual(await call('keeper', 'GET', '/combos'), []);
 });
 
+test('background work leaves the database alone: health check, SSL address, report timing', async () => {
+  const { address } = require('../src/db');
+  assert.equal(address('postgres://u:p@h/db?sslmode=require&channel_binding=require'), 'postgres://u:p@h/db?sslmode=verify-full&channel_binding=require');
+  assert.equal(address('postgres://u@h/db'), 'postgres://u@h/db');
+  assert.equal(address('postgres://u@h/db?uselibpqcompat=true&sslmode=require'), 'postgres://u@h/db?uselibpqcompat=true&sslmode=require');
+  assert.equal(typeof (await call(null, 'GET', '/health')).up_minutes, 'number');
+  app.locals.changed = false;
+  await call('admin', 'GET', '/shops');
+  assert.equal(app.locals.changed, false);
+  await call('admin', 'PUT', '/my-email', { email: '' });
+  assert.equal(app.locals.changed, true);
+  const at = (s) => new Date(`${s}+05:30`);
+  assert.equal(report.timeToCheck(null), true);
+  assert.equal(report.timeToCheck(at('2026-12-15T09:00:00'), at('2026-12-15T20:00:00')), false);
+  assert.equal(report.timeToCheck(at('2026-12-15T23:59:00'), at('2026-12-16T00:05:00')), true);
+  assert.equal(report.timeToCheck(at('2026-12-01T09:00:00'), at('2026-12-01T09:30:00')), false);
+  assert.equal(report.timeToCheck(at('2026-12-01T09:00:00'), at('2026-12-01T10:00:00')), true);
+});
+
 test('every list exports, with the same limits as the screens', async () => {
   const sheet = async (who, url) => { const b = new ExcelJS.Workbook(); await b.xlsx.load(await call(who, 'GET', url)); return b; };
   const text = (b) => JSON.stringify(b.worksheets.map((w) => w.getSheetValues()));

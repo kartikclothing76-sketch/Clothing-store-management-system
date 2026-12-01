@@ -16,7 +16,15 @@ app.use((req, res, next) => {
 app.use(express.json({ limit: '200kb' }));
 app.use((req, res, next) => { req.body ??= {}; next(); });
 
-app.get('/api/health', (req, res) => res.json({ ok: true }));
+// Does not touch the database, so pinging it keeps the server awake while the database may still rest.
+// `up_minutes` shows whether the server has really been running all along.
+app.get('/api/health', (req, res) => res.json({ ok: true, up_minutes: Math.floor(process.uptime() / 60) }));
+// Remember that something was changed, so low stock emails are looked for only then.
+app.locals.changed = true;
+app.use('/api', (req, res, next) => {
+  if (req.method !== 'GET') res.on('finish', () => { app.locals.changed = true; });
+  next();
+});
 app.use('/api/auth', auth);
 // Product pictures are not private, and an <img> cannot send the sign-in token.
 app.get('/api/photos/:id', async (req, res) => {

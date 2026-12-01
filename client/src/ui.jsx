@@ -30,6 +30,27 @@ export function useData(url) {
   return { data: fresh ? state.data : (url && cache.get(url)) || null, error: fresh ? state.error : '', reload };
 }
 
+const IDLE = 5 * 60 * 1000;
+/**
+ * Refresh every minute, only while someone is using the app. A screen left open must not keep the free database
+ * awake all day and night. Coming back refreshes at once.
+ */
+export function usePoll(refresh) {
+  useEffect(() => {
+    let used = Date.now();
+    const back = () => {
+      if (document.visibilityState !== 'visible') return;
+      const away = Date.now() - used > IDLE;
+      used = Date.now();
+      if (away) refresh();
+    };
+    const events = ['pointerdown', 'pointermove', 'keydown', 'scroll', 'visibilitychange'];
+    events.forEach((e) => window.addEventListener(e, back, true));
+    const timer = setInterval(() => { if (document.visibilityState === 'visible' && Date.now() - used <= IDLE) refresh(); }, 60000);
+    return () => { clearInterval(timer); events.forEach((e) => window.removeEventListener(e, back, true)); };
+  }, [refresh]);
+}
+
 /** Run an action and show its result or error. */
 export function useAction() {
   const { toast } = useApp();

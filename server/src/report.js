@@ -124,4 +124,14 @@ async function sendDue(deliver = mailer.send, now = today()) {
   return sent;
 }
 
-module.exports = { period, ended, hasData, file, mail, sendDue };
+/**
+ * Whether to look for files to send. Every look wakes the database, so: after a start, once on each new day,
+ * and hourly on the first three days of a month in case a send failed.
+ */
+function timeToCheck(last, now = new Date()) {
+  const day = (d) => d.toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+  if (!last || day(last) !== day(now)) return true;
+  return Number(day(now).slice(8)) <= 3 && now - last >= 60 * 60 * 1000;
+}
+
+module.exports = { timeToCheck, period, ended, hasData, file, mail, sendDue };

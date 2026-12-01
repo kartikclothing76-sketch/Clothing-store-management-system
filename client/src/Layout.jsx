@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { Bell, ChevronDown, LogOut, Menu, Search, Settings, Headset } from 'lucide-react';
 import { qs, session } from './api';
-import { ROLE_NAMES, rupees, useData } from './ui';
+import { ROLE_NAMES, rupees, useData, usePoll } from './ui';
 import { Logo } from './ui';
 
 export const signOut = () => { session.token = null; window.location.assign('/'); };
@@ -62,7 +62,7 @@ function SearchBox({ pages }) {
 function Notifications({ user }) {
   const [open, setOpen, ref] = usePopup();
   const alerts = useData(user.role === 'shopkeeper' ? null : '/alerts');
-  useEffect(() => { const t = setInterval(alerts.reload, 30000); return () => clearInterval(t); }, [alerts.reload]);
+  usePoll(alerts.reload);
   if (user.role === 'shopkeeper') return null;
   const list = alerts.data || [];
   return (
@@ -110,7 +110,7 @@ export default function Layout({ user, pages, children }) {
   const { pathname } = useLocation();
   const requests = useData(pages.some((p) => p.path === '/requests') ? '/requests' : null);
   useEffect(() => { setDrawer(false); requests.reload(); }, [pathname, requests.reload]);
-  useEffect(() => { const t = setInterval(requests.reload, 30000); return () => clearInterval(t); }, [requests.reload]);
+  usePoll(requests.reload);
   const pending = requests.data?.filter((r) => r.status === 'pending').length;
   const bottom = [{ path: '/settings', label: 'Settings', icon: Settings }, { path: '/help', label: 'Help & Support', icon: Headset }];
   const link = (p, extraClass) => {

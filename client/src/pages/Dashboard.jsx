@@ -1,10 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useCallback } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowRight, Box, ChartColumnIncreasing, ClipboardList, Package, ReceiptText, Shirt, ShoppingBag, ShoppingCart, TriangleAlert, Trophy, UserRound, Users, Zap } from 'lucide-react';
 import rail from '../assets/rail.jpg';
 import promo from '../assets/promo.jpg';
 import { AreaChart, Donut, Spark } from '../charts';
-import { Table, dateTime, isBoss, rupees, useApp, useData } from '../ui';
+import { Table, dateTime, isBoss, rupees, useApp, useData, usePoll } from '../ui';
 
 const count = (n) => Number(n || 0).toLocaleString('en-IN');
 const PERIODS = { week: ['This week', 'last week'], month: ['This month', 'last month'], year: ['This year', 'last year'] };
@@ -55,10 +55,8 @@ export default function Dashboard() {
   const alerts = useData(user.role === 'shopkeeper' ? null : '/alerts');
   const [all, setAll] = useState(false);
 
-  useEffect(() => {
-    const t = setInterval(() => { dash.reload(); activity.reload(); alerts.reload(); }, 30000);
-    return () => clearInterval(t);
-  }, [dash.reload, activity.reload, alerts.reload]);
+  const refresh = useCallback(() => { dash.reload(); activity.reload(); alerts.reload(); }, [dash.reload, activity.reload, alerts.reload]);
+  usePoll(refresh);
 
   const d = dash.data;
   const sells = isBoss(user) || user.role === 'shopkeeper';

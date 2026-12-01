@@ -7,8 +7,12 @@ types.setTypeParser(1700, Number); // numeric
 types.setTypeParser(20, Number);   // bigint
 types.setTypeParser(1082, (v) => v); // date stays "YYYY-MM-DD"
 
+// Hosted databases give an address with "sslmode=require". The driver already checks the certificate fully for that,
+// and warns that a later version will not. Asking for the full check by name keeps it, without the warning.
+const address = (url) => (url && !url.includes('uselibpqcompat=true') ? url.replace(/([?&]sslmode=)(prefer|require|verify-ca)(?=&|$)/, '$1verify-full') : url);
+
 const pool = new Pool({
-  connectionString: process.env.DATABASE_URL,
+  connectionString: address(process.env.DATABASE_URL),
   options: '-c timezone=Asia/Kolkata',
   // Opening a connection to a hosted database is slow, so keep idle ones for a while.
   idleTimeoutMillis: 4 * 60 * 1000,
@@ -64,4 +68,4 @@ async function oneAdmin() {
   await q(`CREATE UNIQUE INDEX IF NOT EXISTS users_one_admin ON users (role) WHERE role='admin' AND active`);
 }
 
-module.exports = { pool, q, one, tx, migrate };
+module.exports = { pool, q, one, tx, migrate, address };
