@@ -1,7 +1,7 @@
 import { useState, useSyncExternalStore } from 'react';
 import { api, session } from '../api';
 import { canPrompt, isInstalled, onChange, promptInstall } from '../install';
-import { ThemeSwitch } from '../theme';
+import { BackupSection, ThemeSwitch } from '../theme';
 import { Form, PIN_FIELD, PageHead, ROLE_NAMES, isBoss, useAction, useApp, useData, Modal } from '../ui';
 
 export function SettingsPage() {
@@ -20,6 +20,7 @@ export function SettingsPage() {
           </dl>
         </section>
         <EmailSettings />
+        {user.role === 'admin' && <BackupSection />}
         {user.role === 'admin' && <ThemeSwitch />}
         {user.role === 'admin' && <KillSwitch />}
         {user.role !== 'admin' && <PinSettings />}

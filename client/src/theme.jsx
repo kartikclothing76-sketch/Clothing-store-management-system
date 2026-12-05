@@ -94,3 +94,47 @@ export function ImportProducts({ onDone }) {
     </>
   );
 }
+
+/** Admin: save all data as a zip of CSV files, or put such a backup back. */
+export function BackupSection() {
+  const { toast } = useApp();
+  const [run, busy] = useAction();
+  const [open, setOpen] = useState(false);
+  const [f, setF] = useState(null);
+  const [v, setV] = useState({ password: '', confirm: '' });
+  const pick = useRef(null);
+  const restore = (e) => {
+    e.preventDefault();
+    run(async () => {
+      const backup = await api.download('/admin/backup'); // today's data is saved first, in case this is the wrong file
+      if (!backup) throw new Error('The backup of your current data could not be made, so nothing was changed');
+      const body = new FormData();
+      body.append('file', f); body.append('password', v.password); body.append('confirm', v.confirm); body.append('backup', backup);
+      await api.post('/admin/restore-backup', body);
+      toast('Backup restored');
+      setTimeout(() => window.location.assign('/'), 1500);
+    });
+  };
+  return (
+    <section>
+      <h2>Backup</h2>
+      <p className="muted">A backup is one zip file with a CSV file for every table. It holds sign-in passwords in scrambled form, so keep it private. Product photos are not included.</p>
+      <div className="bar">
+        <button type="button" disabled={busy} onClick={() => run(() => api.download('/admin/backup'))}>Download backup (zip of CSV files)</button>
+        <button type="button" className="ghost" onClick={() => setOpen(true)}>Import backup…</button>
+      </div>
+      {open && (
+        <Modal title="Import backup" onClose={() => setOpen(false)}>
+          <form className="form" onSubmit={restore}>
+            <p>This <b>replaces all current data</b> with the data in the backup file. Your admin account stays as it is. Your current data is downloaded first, so you can go back.</p>
+            <input ref={pick} type="file" accept=".zip,application/zip" hidden onChange={(e) => { setF(e.target.files[0] || null); e.target.value = ''; }} />
+            <div className="logopick"><button type="button" className="ghost" onClick={() => pick.current.click()}>Choose backup file</button><span className="muted">{f ? f.name : 'No file chosen'}</span></div>
+            <label>Your password<input type="password" required autoComplete="current-password" value={v.password} onChange={(e) => setV({ ...v, password: e.target.value })} /></label>
+            <label>Type RESTORE<input required autoComplete="off" pattern="RESTORE" title="RESTORE in capital letters" value={v.confirm} onChange={(e) => setV({ ...v, confirm: e.target.value })} /></label>
+            <button className="delete" disabled={busy || !f}>Download current data and import</button>
+          </form>
+        </Modal>
+      )}
+    </section>
+  );
+}

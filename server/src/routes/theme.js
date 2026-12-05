@@ -46,8 +46,10 @@ const TABLES = [...require('fs').readFileSync(require('path').join(__dirname, '.
 
 const cell = (v) => {
   if (v == null) return '';
-  const s = v instanceof Date ? v.toISOString() : String(v);
-  return /^[=+\-@\t\r]/.test(s) ? `'${s}` : s; // a spreadsheet must not run a cell as a formula
+  if (v instanceof Date) return v.toISOString();
+  if (typeof v === 'object') return JSON.stringify(v);
+  const s = String(v);
+  return typeof v === 'string' && /^[=+\-@\t\r]/.test(s) ? `'${s}` : s; // a spreadsheet must not run a cell as a formula
 };
 const quote = (v) => { const s = cell(v); return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
 const csv = (rows, header) => {
@@ -56,12 +58,11 @@ const csv = (rows, header) => {
 };
 
 const issued = new Map(); // backup id -> { admin, until }
-const SECRET = /hash|token_version/i;
 
-router.get('/admin/theme-backup', adminOnly, async (req, res) => {
+router.get(['/admin/backup', '/admin/theme-backup'], adminOnly, async (req, res) => {
   const zip = new JSZip();
   for (const t of TABLES) {
-    const rows = (await q(`SELECT * FROM ${t}`)).map((r) => Object.fromEntries(Object.entries(r).filter(([k]) => !SECRET.test(k))));
+    const rows = await q(`SELECT * FROM ${t}`);
     zip.file(`${t}.csv`, csv(rows));
   }
   // The same products in the format the import accepts, so they can be put back or moved to the new store.
@@ -106,6 +107,66 @@ router.post('/admin/change-theme', adminOnly, async (req, res) => {
   issued.delete(b.backup);
   console.log(`Theme changed to "${b.theme}" (${name}) by admin "${req.user.username}"; all data cleared after backup`);
   res.json({ ok: true });
+});
+
+// ---- restore a backup zip ----
+const restoreUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 40 * 1024 * 1024, files: 1 } });
+const fromCsv = (text) => new Promise((ok, bad) => {
+  const rows = [];
+  parseString(text.replace(/^\uFEFF/, ''), { headers: true, ignoreEmpty: true, trim: false })
+    .on('error', bad).on('data', (r) => rows.push(r)).on('end', () => ok(rows));
+});
+
+router.post('/admin/restore-backup', adminOnly, restoreUpload.single('file'), async (req, res) => {
+  const b = req.body;
+  if (!req.file) fail('Choose a backup file');
+  if (b.confirm !== 'RESTORE') fail('Type RESTORE to confirm');
+  await checkPassword(req, b.password);
+  const safety = issued.get(b.backup);
+  if (!safety || safety.admin !== req.user.id || safety.until < Date.now()) fail('The backup of your current data was not made. Try again.', 409);
+  let zip;
+  try { zip = await JSZip.loadAsync(req.file.buffer); } catch { fail('This is not a zip file'); }
+  for (const must of ['users.csv', 'shops.csv', 'products.csv', 'bills.csv']) if (!zip.file(must)) fail(`This is not a backup made by this app (${must} is missing)`);
+  const data = {};
+  try { for (const t of TABLES) data[t] = zip.file(`${t}.csv`) ? await fromCsv(await zip.file(`${t}.csv`).async('string')) : []; }
+  catch (e) { fail(`A file in the backup could not be read: ${e.message}`); }
+  const unquote = (v) => (typeof v === 'string' ? v.replace(/^'([=+\-@\t\r])/, '$1') : v);
+  const counts = await tx(async (c) => {
+    const me = await one('SELECT * FROM users WHERE id=$1 FOR UPDATE', [req.user.id], c);
+    const oldAdmins = data.users.filter((u) => u.role === 'admin').map((u) => u.id);
+    if (data.users.some((u) => u.role !== 'admin' && Number(u.id) === me.id)) fail('This backup has a user with the same ID number as the current admin. Restore it into a fresh copy instead.', 409);
+    data.users = data.users.filter((u) => u.role !== 'admin'); // the admin account stays as it is
+    const refs = await q(`SELECT conrelid::regclass::text AS t, a.attname AS col FROM pg_constraint k
+      JOIN pg_attribute a ON a.attrelid=k.conrelid AND a.attnum=ANY(k.conkey) WHERE k.contype='f' AND k.confrelid='users'::regclass`, [], c);
+    const types = Object.fromEntries((await q(`SELECT table_name, column_name, data_type FROM information_schema.columns WHERE table_schema=current_schema()`, [], c))
+      .map((r) => [`${r.table_name}.${r.column_name}`, r.data_type]));
+    await q(`TRUNCATE ${ALL.join(', ')}`, [], c);
+    const out = {};
+    for (const t of TABLES) {
+      let rows = data[t];
+      if (t === 'users') {
+        await q('INSERT INTO users SELECT * FROM json_populate_record(null::users, $1::json)', [JSON.stringify(me)], c);
+      }
+      const mine = refs.filter((r) => r.t === t).map((r) => r.col);
+      rows = rows.map((r) => Object.fromEntries(Object.entries(r).map(([k, v]) => {
+        let x = unquote(v);
+        if (x === '' && !['text', 'character varying'].includes(types[`${t}.${k}`])) x = null;
+        if (mine.includes(k) && oldAdmins.includes(x)) x = String(me.id);
+        return [k, x];
+      })));
+      const known = rows.map((r) => Object.fromEntries(Object.entries(r).filter(([k]) => types[`${t}.${k}`])));
+      for (let i = 0; i < known.length; i += 500) await q(`INSERT INTO ${t} SELECT * FROM json_populate_recordset(null::${t}, $1::json)`, [JSON.stringify(known.slice(i, i + 500))], c);
+      out[t] = known.length;
+      if (types[`${t}.id`] === 'integer') {
+        const seq = (await one(`SELECT pg_get_serial_sequence('${t}','id') AS s`, [], c)).s;
+        if (seq) await q(`SELECT setval($1, GREATEST((SELECT COALESCE(MAX(id),1) FROM ${t}), (SELECT last_value FROM ${seq})))`, [seq], c);
+      }
+    }
+    return out;
+  });
+  issued.delete(b.backup);
+  console.log(`Backup restored by admin "${req.user.username}"`);
+  res.json({ ok: true, counts });
 });
 
 // ---- import products from a CSV file ----
