@@ -2,6 +2,7 @@ import { useEffect, useState, useCallback } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowRight, Box, ChartColumnIncreasing, ClipboardList, Package, ReceiptText, Shirt, ShoppingBag, ShoppingCart, TriangleAlert, Trophy, UserRound, Users, Zap } from 'lucide-react';
 import rail from '../assets/rail.jpg';
+import { useBrand } from '../brand';
 import promo from '../assets/promo.jpg';
 import { AreaChart, Donut, Spark } from '../charts';
 import { Table, dateTime, isBoss, rupees, useApp, useData, usePoll } from '../ui';
@@ -48,6 +49,7 @@ const Card = ({ icon: Icon, title, to, extra, className = '', children }) => (
 const ACTIVITY = { bill: [ShoppingCart, 'blue'], stock: [Package, 'green'], request: [ClipboardList, 'orange'], staff: [UserRound, 'purple'] };
 
 export default function Dashboard() {
+  const brand = useBrand();
   const { user } = useApp();
   const [period, setPeriod] = useState('month');
   const dash = useData(`/dashboard?period=${period}`);
@@ -72,10 +74,10 @@ export default function Dashboard() {
       <div className="hero">
         <div>
           <h1>Welcome Back,<strong>{user.name} <span aria-hidden="true">👋</span></strong></h1>
-          <p>Here’s what’s happening in your clothing store today.</p>
+          <p>Here’s what’s happening in your {brand.store} today.</p>
         </div>
-        <p className="script">Fashion<br />Beyond Limits</p>
-        <img src={rail} alt="" />
+        <p className="script">{brand.slogan[0]}<br />{brand.slogan[1]}</p>
+        <img src={rail} alt="" className="deco" />
       </div>
       {dash.error && <p className="error">{dash.error}</p>}
 
@@ -158,7 +160,7 @@ export default function Dashboard() {
         <aside className="promo">
           <div>
             <h2>Grow Your Business</h2>
-            <p>Manage your store smarter with FashionStore.</p>
+            <p>Manage your store smarter with {brand.name}.</p>
             <Link className="button" to="/help">Explore features <ArrowRight size={16} /></Link>
           </div>
           <img src={promo} alt="" />

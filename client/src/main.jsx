@@ -10,6 +10,7 @@ import Layout from './Layout';
 import { Locked, PaymentReminder, reminderDue, useSessionWatch } from './access';
 import { registerApp } from './install';
 import rail from './assets/rail.jpg';
+import { useBrand } from './brand';
 import Dashboard from './pages/Dashboard';
 import { useAutoDownload } from './download';
 import './style.css';
@@ -69,19 +70,20 @@ const canOpen = (page, { role, storekeeper }) => (page.adminOnly ? role === 'adm
   : role === 'admin' || role === 'owner' || page.roles.includes(role) || Boolean(storekeeper && page.roles.includes('main_storage')));
 
 function Login({ onLogin }) {
+  const brand = useBrand();
   const [error, setError] = useState('');
   const [mode, setMode] = useState('password');
   const [name, setName] = useState('');
   return (
     <div className="login">
       <div className="art">
-        <img src={rail} alt="" />
-        <p>Fashion<br />Beyond Limits</p>
+        <img src={rail} alt="" className="deco" />
+        <p>{brand.slogan[0]}<br />{brand.slogan[1]}</p>
       </div>
       <div className="box">
         <Logo />
         <h1>Welcome back</h1>
-        <p className="muted">Sign in to manage your clothing store.</p>
+        <p className="muted">Sign in to manage your {brand.store}.</p>
         <div className="tabs" role="group" aria-label="Sign in with">
           {[['password', 'Password'], ['pin', 'PIN']].map(([key, label]) => (
             <button type="button" key={key} aria-pressed={mode === key} className={mode === key ? 'on' : ''}

@@ -1,3 +1,4 @@
+import { useBrand } from '../brand';
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Banknote, CreditCard, Layers, LayoutGrid, Maximize, Minus, Plus, QrCode, ReceiptText, RotateCcw, Save, ScanLine, Search, ShoppingCart, Trash2, Wallet } from 'lucide-react';
@@ -56,6 +57,7 @@ function parts(item, qty) {
 }
 
 function Terminal({ shop }) {
+  const brand = useBrand();
   const stock = useData(`/stock${qs({ location: 'shop', shop_id: shop })}`);
   const combos = useData('/combos');
   const states = useData('/states');
@@ -225,7 +227,7 @@ function Terminal({ shop }) {
                   <span className="pic">{p.combo_id ? <Layers size={52} strokeWidth={1.4} aria-hidden="true" /> : <ProductImage product={p} size={52} />}</span>
                   <b>{p.name}</b>
                   {p.combo_id && <small className="inside" title={p.inside}>{p.inside}</small>}
-                  <small>{p.size ? `Size ${p.size} · ` : ''}{limit} left</small>
+                  <small>{p.size ? `${brand.size} ${p.size} · ` : ''}{limit} left</small>
                   <span className="price">{rupees(p.price)}<i><Plus size={16} strokeWidth={3} /></i></span>
                   {count > 0 && <em>{count}</em>}
                 </button>
@@ -267,7 +269,7 @@ function Terminal({ shop }) {
               return (
                 <div className="item" key={p.key}>
                   <span className="thumb">{p.combo_id ? <Layers size={22} aria-hidden="true" /> : <ProductImage product={p} size={22} />}</span>
-                  <span className="name"><b>{p.name}</b><small>{p.inside ? `${p.inside} · ` : p.size ? `Size ${p.size} · ` : ''}{rupees(p.price)}</small></span>
+                  <span className="name"><b>{p.name}</b><small>{p.inside ? `${p.inside} · ` : p.size ? `${brand.size} ${p.size} · ` : ''}{rupees(p.price)}</small></span>
                   <span className="stepper">
                     <button type="button" aria-label={`One less ${p.name}`} disabled={qty <= 1} onClick={() => setQty(p.key, Number(qty) - 1)}><Minus size={14} /></button>
                     <input id={`qty-${p.key}`} type="number" min="1" max={limit} required value={qty} aria-label={`Quantity of ${p.name} ${p.size}`}

@@ -1,3 +1,5 @@
+import { useBrand } from '../brand';
+import { ImportProducts } from '../theme';
 import { useState } from 'react';
 import { api } from '../api';
 import { CameraScanner, Labels } from '../barcode';
@@ -7,6 +9,7 @@ import { ExportButton } from '../download';
 import Combos from '../combos';
 
 export default function Catalog() {
+  const brand = useBrand();
   const { user, toast } = useApp();
   const categories = useData('/categories');
   const products = useData('/products');
@@ -32,10 +35,11 @@ export default function Catalog() {
       <Combos key={products.data?.length} products={products.data || []} />
       <section>
         <div className="bar"><h2>Products</h2><button className="ghost" disabled={!products.data?.length} onClick={() => setModal({ type: 'labels', products: products.data })}>Print all labels</button>
+          {canProduct && <ImportProducts onDone={() => products.reload()} />}
           {canProduct && <button onClick={() => { setCode(''); setModal({ type: 'product' }); }}>Add product</button>}</div>
         <Table rows={products.data} error={products.error} columns={[
           ['Photo', (p) => <span className="thumb"><ProductImage product={p} size={20} /></span>],
-          ['Category', 'category'], ['Name', 'name'], ['Size', 'size'], ['Price (incl. GST)', (p) => rupees(p.price)],
+          ['Category', 'category'], ['Name', 'name'], [brand.size, 'size'], ['Price (incl. GST)', (p) => rupees(p.price)],
           ['Barcode', (p) => <code>{p.barcode}</code>],
           ['', (p) => (
             <div className="actions">
@@ -69,7 +73,7 @@ export default function Catalog() {
           {code === 'camera' && <CameraScanner onCode={setCode} onClose={() => setCode('')} />}
           <Form key={code === 'camera' ? '' : code} initial={{ barcode: code === 'camera' ? '' : code, ...modal.values }} fields={[
             { name: 'category_id', label: 'Category', required: true, options: (categories.data || []).map((c) => [c.id, c.name]) },
-            { name: 'name', label: 'Product name', required: true }, { name: 'size', label: 'Size' },
+            { name: 'name', label: 'Product name', required: true }, { name: 'size', label: brand.size },
             { name: 'price', label: 'Selling price incl. GST (₹)', type: 'number', min: 1, step: '0.01', required: true },
             { name: 'barcode', label: 'Barcode (scan it, or leave blank to create one)', maxLength: 32 },
           ]} onSubmit={async (v) => { await api.post('/products', v); done('Product added'); }} />

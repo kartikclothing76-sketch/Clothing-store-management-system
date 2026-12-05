@@ -2,6 +2,7 @@ import { Fragment, createContext, useCallback, useContext, useEffect, useState, 
 import { NavLink } from 'react-router-dom';
 import { Banknote, BarChart3, Boxes, ClipboardList, FilePlus2, Headset, Package, ReceiptText, ScrollText, Settings, Store, UserCog, Users, Wallet } from 'lucide-react';
 import rail from './assets/rail.jpg';
+import { useBrand } from './brand';
 import { api, cache } from './api';
 
 export const App = createContext(null);
@@ -190,10 +191,11 @@ export function Form({ fields, initial = {}, submit = 'Save', onSubmit }) {
 }
 
 export function Logo() {
+  const brand = useBrand();
   return (
     <div className="logo">
-      <img src="/fr-icon-192.png" alt="" width="64" height="64" />
-      <strong>FashionStore</strong>
+      <img src={brand.logo} alt="" width="64" height="64" />
+      <strong>{brand.name}</strong>
       <small>Manage • Track • Grow</small>
     </div>
   );
@@ -222,7 +224,7 @@ export function PageHead({ title }) {
     <div className="pagehead no-print-image">
       <span className="chip orange"><Icon size={24} /></span>
       <div><h1>{title}</h1><p>{sub}</p></div>
-      <img src={rail} alt="" className="no-print" />
+      <img src={rail} alt="" className="no-print deco" />
     </div>
   );
 }

@@ -47,8 +47,9 @@ router.post('/bills', sales, async (req, res) => {
     const interstate = Boolean(supplyState) && supplyState !== shop.gstin.slice(0, 2);
     await S.lock(c, [['shop', shopId]]);
     const lines = [];
+    const flat = (await one('SELECT theme FROM brand WHERE id=1', [], c))?.theme === 'books' ? 0 : null;
     const line = (p, qty, off = 0, combo = '') => {
-      const a = lineAmounts(p.price, qty, percent, off);
+      const a = lineAmounts(p.price, qty, percent, off, flat);
       lines.push({ p, qty, combo, ...a, igst: 0, ...(interstate && { igst: a.cgst + a.sgst, cgst: 0, sgst: 0 }) });
     };
     for (const [productId, qty] of wanted) line(await S.activeProduct(c, productId), qty);

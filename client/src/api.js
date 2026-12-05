@@ -59,6 +59,7 @@ export const api = {
     const href = URL.createObjectURL(await res.blob());
     Object.assign(document.createElement('a'), { href, download: name }).click();
     setTimeout(() => URL.revokeObjectURL(href), 10000);
+    return res.headers.get('X-Backup-Id');
   },
 };
 

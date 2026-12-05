@@ -2,13 +2,13 @@
 // Apparel (since 22 Sep 2025): 5% when the taxable value per piece is up to Rs 2,500, else 18%.
 const SLAB_LIMIT = 250000;
 
-function lineAmounts(price, qty, discountPercent, off = 0) {
+function lineAmounts(price, qty, discountPercent, off = 0, flatRate = null) {
   // `off` is money already taken off the shelf price (a combo's saving); the bill discount applies to the rest.
   const after = Math.round(price * 100) * qty - off;
   const percentOff = Math.round((after * discountPercent) / 100);
   const discount = off + percentOff;
   const total = after - percentOff;
-  const rate = total / qty / 1.05 <= SLAB_LIMIT ? 5 : 18;
+  const rate = flatRate ?? (total / qty / 1.05 <= SLAB_LIMIT ? 5 : 18); // flatRate: the book store theme, where printed books carry no GST
   const half = Math.round((total - (total * 100) / (100 + rate)) / 2);
   return { rate, discount, total, cgst: half, sgst: half, taxable: total - 2 * half };
 }

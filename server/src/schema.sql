@@ -285,3 +285,13 @@ CREATE TABLE IF NOT EXISTS combo_items (
 );
 -- The combo a bill line was sold in, if any.
 ALTER TABLE bill_items ADD COLUMN IF NOT EXISTS combo TEXT NOT NULL DEFAULT '';
+
+-- The name, title, logo and look of the app. One row; the admin can change it.
+CREATE TABLE IF NOT EXISTS brand (
+  id INT PRIMARY KEY CHECK (id = 1),
+  name TEXT NOT NULL,
+  title TEXT NOT NULL,
+  theme TEXT NOT NULL CHECK (theme IN ('clothing','books')),
+  logo TEXT,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);

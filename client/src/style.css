@@ -277,3 +277,12 @@ nav::-webkit-scrollbar { display:none; }
 .killswitch { border-color:#ffc9c9; } .killswitch h2 { color:#c92a2a; }
 .destroy .form button { background:#c92a2a; }
 .comboline { display:grid; grid-template-columns:minmax(0,1fr) 76px; gap:8px; } .comboline label { min-width:0; } .comboline select, .comboline input { width:100%; min-width:0; }
+
+/* ---- Theme: book store. Same layout, a different colour and no clothing photos. ---- */
+:root[data-theme="books"] { --brand:#0f766e; --brand-dark:#0b5d57; --brand-soft:#e2f4f1; --warn:#a14d0b; }
+:root[data-theme="books"] :is(button,.button):not(.ghost):not(.delete):not(.link):not(.icon):not([aria-pressed]) { background:linear-gradient(135deg,#14948a,var(--brand-dark)); }
+:root[data-theme="books"] .orange { background:#e2f4f1; color:#0f766e; }
+:root[data-theme="books"] .deco { display:none; }
+:root[data-theme="books"] .login .art { background:linear-gradient(150deg,#0b5d57,#14948a 55%,#e2f4f1); }
+:root[data-theme="books"] .login .art p { color:#0b3f3b; }
+.logopick { display:flex; align-items:center; gap:10px; flex-wrap:wrap; } .logopick img { border-radius:12px; border:1px solid var(--line); object-fit:contain; background:#fff; }

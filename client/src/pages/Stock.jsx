@@ -1,3 +1,4 @@
+import { useBrand } from '../brand';
 import { useEffect, useState } from 'react';
 import { ArrowLeft, ArrowRight, Boxes, Download, Ellipsis, LayoutGrid, Package, PackageX, Search, TriangleAlert } from 'lucide-react';
 import { api, qs } from '../api';
@@ -13,6 +14,7 @@ const FILTERS = [['', 'All Products'], ['in', 'In Stock'], ['low', 'Low Stock'],
 const PAGE = 10;
 
 export default function Stock() {
+  const brand = useBrand();
   const { user, shops } = useApp();
   // With one shop there is no separate main storage: its goods are in the shop storage.
   const single = user.storekeeper || (isBoss(user) && shops.length === 1);
@@ -28,7 +30,7 @@ export default function Stock() {
       <header className="inv-head">
         <div><h1>Inventory Management</h1><p>Monitor stock levels and manage product inventory.</p></div>
         <span className="script">Manage<br />Your Stock</span>
-        <img src={rail} alt="" />
+        <img src={rail} alt="" className="deco" />
       </header>
       <div className="bar">
         <div className="tabs">{tabs.map((t) => <button key={t} className={t === place ? 'on' : ''} onClick={() => setPlace(t)}>{PLACES[t]}</button>)}</div>
@@ -52,7 +54,7 @@ function Stat({ icon: Icon, tone, label, value, note }) {
 function exportCsv(rows, name) {
   // A leading = + - @ would be run as a formula by spreadsheet programs.
   const cell = (v) => `"${String(v).replace(/^[=+\-@\t\r]/, "'$&").replace(/"/g, '""')}"`;
-  const lines = [['Product', 'Size', 'Category', 'Units', 'Price', 'Barcode', 'Status'],
+  const lines = [['Product', 'Size or edition', 'Category', 'Units', 'Price', 'Barcode', 'Status'],
     ...rows.map((r) => [r.name, r.size, r.category, r.qty, r.price, r.barcode, STATUS[r.status][0]])];
   const url = URL.createObjectURL(new Blob([`\ufeff${lines.map((l) => l.map(cell).join(',')).join('\r\n')}`], { type: 'text/csv;charset=utf-8' }));
   const a = Object.assign(document.createElement('a'), { href: url, download: name });
@@ -80,6 +82,7 @@ function Pager({ page, pages, onPage }) {
 }
 
 function Place({ place, shop, single }) {
+  const brand = useBrand();
   const { user, shops, toast } = useApp();
   const query = qs({ location: place, shop_id: shop });
   const stock = useData(`/stock${query}`);
@@ -178,7 +181,7 @@ function Place({ place, shop, single }) {
             <tbody>
               {rows.slice((current - 1) * PAGE, current * PAGE).map((r) => (
                 <tr key={r.product_id}>
-                  <td><span className="who-product"><span className="thumb"><ProductImage product={r} size={22} /></span><span><b>{r.name}</b>{r.size && <small>Size {r.size}</small>}</span></span></td>
+                  <td><span className="who-product"><span className="thumb"><ProductImage product={r} size={22} /></span><span><b>{r.name}</b>{r.size && <small>{brand.size} {r.size}</small>}</span></span></td>
                   <td>{r.category}</td>
                   <td>
                     <div className="level">

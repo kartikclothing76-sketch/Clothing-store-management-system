@@ -26,6 +26,10 @@ app.use('/api', (req, res, next) => {
   next();
 });
 app.use('/api/auth', auth);
+const theme = require('./routes/theme');
+app.get('/api/brand', theme.publicBrand);
+app.get('/api/brand/logo', theme.logo);
+app.get('/manifest.webmanifest', theme.manifest);
 // Product pictures are not private, and an <img> cannot send the sign-in token.
 app.get('/api/photos/:id', async (req, res) => {
   const id = Number(req.params.id);
@@ -37,7 +41,7 @@ app.get('/api/photos/:id', async (req, res) => {
 });
 const api = express.Router();
 api.use(requireAuth);
-for (const name of ['admin', 'inventory', 'sales', 'staff', 'dashboard', 'cash', 'export']) api.use(require(`./routes/${name}`));
+for (const name of ['admin', 'inventory', 'sales', 'staff', 'dashboard', 'cash', 'export', 'theme']) api.use(require(`./routes/${name}`));
 app.use('/api', api);
 app.use('/api', (req, res) => res.status(404).json({ error: 'Not found' }));
 
